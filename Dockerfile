@@ -20,6 +20,7 @@ RUN npm ci --only=production
 COPY server.cjs ./
 COPY googleReviewsService.cjs ./
 COPY instagramService.cjs ./
+COPY services ./services
 COPY src/data ./src/data
 COPY public/images ./public/images
 COPY public/instagram ./public/instagram

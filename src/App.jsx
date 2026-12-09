@@ -10,7 +10,6 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
-  Settings,
   Plus,
   Edit2,
   Trash2,
@@ -18,14 +17,12 @@ import {
   ArrowLeft,
   FileSpreadsheet,
   Layers,
-  Database,
   SlidersHorizontal,
   Home,
   ShoppingBag,
   Star,
   ClipboardList,
   Check,
-  Share2,
   Copy,
   Undo,
   Menu,
@@ -38,19 +35,19 @@ import {
   ZoomIn
 } from 'lucide-react';
 import deliveryPostalCodes from './data/deliveryPostalCodes.json';
-
-const ITEMS_PER_PAGE = 24;
-const STORE_WHATSAPP_NUMBER = '14034972777';
-
-const DEFAULT_ORDER_DETAILS = {
-  customerName: '',
-  customerPhone: '',
-  fulfillment: 'pickup',
-  postalCode: '',
-  address: '',
-  unit: '',
-  notes: ''
-};
+import {
+  ITEMS_PER_PAGE,
+  STORE_WHATSAPP_NUMBER,
+  DEFAULT_ORDER_DETAILS
+} from './constants/store';
+import WhatsAppOrderCard from './components/WhatsAppOrderCard';
+import TrackOrderPage from './components/TrackOrderPage';
+import AdminOrdersDashboard from './components/AdminOrdersDashboard';
+import ContactPage from './components/ContactPage';
+import LocationPage from './components/LocationPage';
+import OffersPage from './components/OffersPage';
+import StoreFooter from './components/StoreFooter';
+import InstagramLightboxModal from './components/InstagramLightboxModal';
 
 export default function App() {
   // Products and active states
@@ -213,10 +210,26 @@ export default function App() {
   const [currentPath, setCurrentPath] = useState(window.location.pathname);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isAdminPath, setIsAdminPath] = useState(window.location.pathname === '/admin');
-  const [isLoggedIn, setIsLoggedIn] = useState(sessionStorage.getItem('isAdminLoggedIn') === 'true');
+  const [adminToken, setAdminToken] = useState(() => sessionStorage.getItem('adminToken') || '');
+  const [isLoggedIn, setIsLoggedIn] = useState(() => Boolean(sessionStorage.getItem('adminToken')));
   const [loginUsername, setLoginUsername] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState(null);
+  const [loginSubmitting, setLoginSubmitting] = useState(false);
+  const [adminTab, setAdminTab] = useState('orders');
+  const [adminOrders, setAdminOrders] = useState([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [orderStatusFilter, setOrderStatusFilter] = useState('All');
+  const [orderSearchTerm, setOrderSearchTerm] = useState('');
+
+  // Public Track Order state (/track)
+  const [trackOrderInput, setTrackOrderInput] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('id') || '';
+  });
+  const [trackedOrder, setTrackedOrder] = useState(null);
+  const [trackOrderLoading, setTrackOrderLoading] = useState(false);
+  const [trackOrderError, setTrackOrderError] = useState(null);
 
   // Contact Form states
   const [contactName, setContactName] = useState('');
@@ -261,6 +274,9 @@ export default function App() {
     } else if (currentPath === '/mylist') {
       title = "My Shopping List | My Kirana Store Calgary";
       metaDesc = "View your saved Indian grocery shopping list for My Kirana Store in Calgary NE.";
+    } else if (currentPath === '/track') {
+      title = "Track Your Order | My Kirana Store Calgary";
+      metaDesc = "Track your My Kirana Store order status and expected delivery date.";
     }
 
     document.title = title;
@@ -288,24 +304,64 @@ export default function App() {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   };
 
-  const handleLoginSubmit = (e) => {
+  const getAdminAuthHeaders = (extra = {}) => {
+    const token = adminToken || sessionStorage.getItem('adminToken') || '';
+    return {
+      ...extra,
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    };
+  };
+
+  const handleLoginSubmit = async (e) => {
     e.preventDefault();
-    if (loginUsername === 'mykiranastore' && loginPassword === 'mykirana@2929') {
-      sessionStorage.setItem('isAdminLoggedIn', 'true');
-      setIsLoggedIn(true);
-      setLoginError(null);
-    } else {
-      setLoginError('Invalid username or password.');
+    setLoginSubmitting(true);
+    setLoginError(null);
+    try {
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: loginUsername.trim(),
+          password: loginPassword
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.token) {
+        sessionStorage.setItem('adminToken', data.token);
+        setAdminToken(data.token);
+        setIsLoggedIn(true);
+        setLoginPassword('');
+        setLoginError(null);
+      } else {
+        setLoginError(data.error || 'Invalid username or password.');
+      }
+    } catch (err) {
+      setLoginError('Unable to reach authentication server. Please try again.');
+    } finally {
+      setLoginSubmitting(false);
     }
   };
 
   const handleLogout = () => {
-    sessionStorage.removeItem('isAdminLoggedIn');
+    sessionStorage.removeItem('adminToken');
+    setAdminToken('');
     setIsLoggedIn(false);
     setLoginUsername('');
     setLoginPassword('');
+    setLoginError(null);
     navigateTo('/');
   };
+
+  useEffect(() => {
+    if (!isAdminPath || !adminToken) return;
+    fetch('/api/admin/verify', {
+      headers: { Authorization: `Bearer ${adminToken}` }
+    })
+      .then(res => {
+        if (!res.ok) handleLogout();
+      })
+      .catch(() => {});
+  }, [isAdminPath, adminToken]);
 
   // Shop View filters
   const [searchTerm, setSearchTerm] = useState('');
@@ -413,11 +469,146 @@ export default function App() {
     }
   };
 
+  const fetchOrders = async (silent = false) => {
+    if (!silent) setOrdersLoading(true);
+    try {
+      const res = await fetch('/api/orders', { headers: getAdminAuthHeaders() });
+      if (res.status === 401) {
+        handleLogout();
+        return;
+      }
+      if (res.ok) {
+        const data = await res.json();
+        setAdminOrders(Array.isArray(data) ? data : []);
+      }
+    } catch (err) {
+      console.error('Error fetching orders:', err);
+    } finally {
+      if (!silent) setOrdersLoading(false);
+    }
+  };
+
+  const handleUpdateOrderStatus = async (orderId, newStatus) => {
+    try {
+      const res = await fetch(`/api/orders/${orderId}/status`, {
+        method: 'PATCH',
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ status: newStatus })
+      });
+      if (res.status === 401) { handleLogout(); return; }
+      if (res.ok) {
+        const updated = await res.json();
+        setAdminOrders(prev => prev.map(o => (o.id === orderId ? updated : o)));
+        setToast({ message: `Order ${updated.orderRef} marked as ${newStatus}` });
+      }
+    } catch (err) {
+      console.error('Error updating order status:', err);
+    }
+  };
+
+  const handleDeleteOrder = async (orderId, orderRef) => {
+    if (!window.confirm(`Delete order ${orderRef}?`)) return;
+    try {
+      const res = await fetch(`/api/orders/${orderId}`, {
+        method: 'DELETE',
+        headers: getAdminAuthHeaders()
+      });
+      if (res.status === 401) { handleLogout(); return; }
+      if (res.ok) {
+        setAdminOrders(prev => prev.filter(o => o.id !== orderId));
+        setToast({ message: `Deleted order ${orderRef}` });
+      }
+    } catch (err) {
+      console.error('Error deleting order:', err);
+    }
+  };
+
+  const handleNotifyCustomerWhatsApp = (order) => {
+    const digits = String(order.customerPhone || '').replace(/\D/g, '');
+    if (!digits) return;
+    const phoneWithCountry = digits.length === 10 ? `1${digits}` : digits;
+    const statusText = order.status === 'Ready'
+      ? (order.fulfillment === 'delivery' ? 'is packed and ready for delivery!' : 'is ready for in-store pickup at 6520 36 St NE, Unit 1125!')
+      : order.status === 'Out for Delivery'
+        ? 'is out for delivery!'
+        : `status has been updated to: *${order.status}*.`;
+    const dateLine = order.expectedDeliveryDate
+      ? `\nExpected Delivery Date: *${new Date(`${order.expectedDeliveryDate}T12:00:00`).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' })}*`
+      : '';
+    const msg = `Hi ${order.customerName}, your My Kirana Store order *${order.orderRef}* ${statusText}${dateLine}`;
+    window.open(`https://wa.me/${phoneWithCountry}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleUpdateDeliveryDate = async (orderId, expectedDeliveryDate) => {
+    try {
+      const res = await fetch(`/api/orders/${orderId}/delivery-date`, {
+        method: 'PATCH',
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ expectedDeliveryDate })
+      });
+      if (res.status === 401) { handleLogout(); return; }
+      if (res.ok) {
+        const updated = await res.json();
+        setAdminOrders(prev => prev.map(o => (o.id === orderId ? updated : o)));
+        setToast({
+          message: expectedDeliveryDate
+            ? `Expected delivery date saved for ${updated.orderRef}`
+            : `Cleared delivery date for ${updated.orderRef}`
+        });
+      }
+    } catch (err) {
+      console.error('Error updating delivery date:', err);
+    }
+  };
+
+  const lookupOrderByRef = async (refQuery) => {
+    const cleaned = String(refQuery || '').trim();
+    if (!cleaned) {
+      setTrackOrderError('Please enter your tracking ID (e.g. MKS-1234).');
+      setTrackedOrder(null);
+      return;
+    }
+    setTrackOrderLoading(true);
+    setTrackOrderError(null);
+    try {
+      const res = await fetch(`/api/orders/track/${encodeURIComponent(cleaned)}`);
+      const data = await res.json();
+      if (res.ok) {
+        setTrackedOrder(data);
+      } else {
+        setTrackedOrder(null);
+        setTrackOrderError(data.error || 'Order not found.');
+      }
+    } catch (err) {
+      setTrackedOrder(null);
+      setTrackOrderError('Unable to check order status right now. Please try again.');
+    } finally {
+      setTrackOrderLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (currentPath === '/track') {
+      const params = new URLSearchParams(window.location.search);
+      const idFromUrl = params.get('id');
+      if (idFromUrl) {
+        setTrackOrderInput(idFromUrl);
+        lookupOrderByRef(idFromUrl);
+      }
+    }
+  }, [currentPath]);
+
   useEffect(() => {
     fetchProducts(true);
     fetchReviews();
     fetchInstagramFeed();
   }, []);
+
+  useEffect(() => {
+    if (isAdminPath && isLoggedIn) {
+      fetchOrders();
+    }
+  }, [isAdminPath, isLoggedIn]);
 
   // Keyboard navigation & scroll locking for Instagram Flyer Lightbox Modal
   useEffect(() => {
@@ -741,6 +932,47 @@ export default function App() {
     });
   };
 
+  const handleAddressInputChange = (rawVal) => {
+    const postalMatch = rawVal.match(/\b([A-Z]\d[A-Z])\s*(\d[A-Z]\d)\b/i);
+    if (postalMatch) {
+      const extractedPostal = `${postalMatch[1].toUpperCase()} ${postalMatch[2].toUpperCase()}`;
+      let stripped = rawVal
+        .replace(postalMatch[0], ' ')
+        .replace(/,?\s*\b(?:AB|Alberta)\b/gi, ' ')
+        .replace(/,?\s*\bCanada\b/gi, ' ')
+        .replace(/\s*,\s*,+/g, ',')
+        .replace(/^[,\s]+|[,\s]+$/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      let extractedUnit = null;
+      const unitMatch = stripped.match(/^((?:unit|apt|apartment|suite|ste|lot|bay|bldg|#)\s*[a-z0-9-]+)(?:\s*[-,]\s*|\s+)(.+)$/i);
+      if (unitMatch) {
+        extractedUnit = unitMatch[1].trim();
+        stripped = unitMatch[2].trim();
+      }
+
+      setOrderFormError(null);
+      setOrderDetails(prev => {
+        const next = {
+          ...prev,
+          address: stripped,
+          postalCode: extractedPostal,
+          unit: extractedUnit !== null ? extractedUnit : prev.unit
+        };
+        try {
+          localStorage.setItem('kiranstore_order_details', JSON.stringify(next));
+        } catch (e) { }
+        return next;
+      });
+      setAddressDropdownOpen(true);
+      return;
+    }
+
+    updateOrderDetail('address', rawVal);
+    setAddressDropdownOpen(true);
+  };
+
   const handleUseCurrentLocation = () => {
     if (!navigator.geolocation) {
       setOrderFormError('Geolocation is not supported by your browser.');
@@ -840,8 +1072,11 @@ export default function App() {
       })
       .join('\n');
 
+    const mapsQuery = `${address}, ${formattedPostal}`.trim();
+    const googleMapsLink = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}`;
+
     const fulfillmentLine = orderDetails.fulfillment === 'delivery'
-      ? `Delivery: ${fullDeliveryAddress}\nPostal Code: ${formattedPostal} (${matchedPostalInfo?.area || 'Eligible Area'})`
+      ? `Delivery: ${fullDeliveryAddress}\nPostal Code: ${formattedPostal} (${matchedPostalInfo?.area || 'Eligible Area'})\nMap: ${googleMapsLink}`
       : 'In-Store Pickup (6520 36 St NE, Unit 1125)';
 
     const lines = [
@@ -861,6 +1096,25 @@ export default function App() {
 
     const whatsappUrl = `https://wa.me/${STORE_WHATSAPP_NUMBER}?text=${encodeURIComponent(lines.join('\n'))}`;
     window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+
+    fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        orderRef,
+        customerName: name,
+        customerPhone: phone,
+        fulfillment: orderDetails.fulfillment,
+        address: orderDetails.fulfillment === 'delivery' ? address : '',
+        unit: orderDetails.fulfillment === 'delivery' ? unitText : '',
+        postalCode: orderDetails.fulfillment === 'delivery' ? formattedPostal : '',
+        deliveryArea: orderDetails.fulfillment === 'delivery' ? (matchedPostalInfo?.area || '') : '',
+        googleMapsLink: orderDetails.fulfillment === 'delivery' ? googleMapsLink : '',
+        notes,
+        items: shoppingList
+      })
+    }).catch(err => console.error('Order log failed:', err));
+
     setWhatsappOrderStatus({
       stage: 'confirm',
       orderRef,
@@ -1071,8 +1325,10 @@ export default function App() {
       setIsUploading(true);
       const res = await fetch('/api/upload', {
         method: 'POST',
+        headers: getAdminAuthHeaders(),
         body: formData
       });
+      if (res.status === 401) { handleLogout(); return; }
       if (!res.ok) throw new Error('Upload failed');
       const data = await res.json();
       setFormImage(data.imageUrl);
@@ -1104,16 +1360,17 @@ export default function App() {
       if (activeProductToEdit) {
         res = await fetch(`/api/products/${activeProductToEdit.id}`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(payload)
         });
       } else {
         res = await fetch('/api/products', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(payload)
         });
       }
+      if (res.status === 401) { handleLogout(); return; }
 
       if (!res.ok) throw new Error('Failed to save product');
 
@@ -1132,8 +1389,10 @@ export default function App() {
 
     try {
       const res = await fetch(`/api/products/${id}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        headers: getAdminAuthHeaders()
       });
+      if (res.status === 401) { handleLogout(); return; }
       if (!res.ok) throw new Error('Delete failed');
       fetchProducts(); // Refresh list
     } catch (err) {
@@ -1170,9 +1429,10 @@ export default function App() {
     try {
       const res = await fetch('/api/products/bulk-delete', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ ids: selectedProductIds })
       });
+      if (res.status === 401) { handleLogout(); return; }
       if (!res.ok) throw new Error('Bulk delete failed');
       setSelectedProductIds([]);
       fetchProducts();
@@ -1189,12 +1449,13 @@ export default function App() {
     try {
       const res = await fetch('/api/products/bulk-update-categories', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           ids: selectedProductIds,
           categories: bulkCategories
         })
       });
+      if (res.status === 401) { handleLogout(); return; }
       if (!res.ok) throw new Error('Bulk category update failed');
       setIsBulkCatOpen(false);
       setBulkCategories([]);
@@ -1213,12 +1474,13 @@ export default function App() {
     try {
       const res = await fetch('/api/products/bulk-update-stock', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           ids: selectedProductIds,
           inStock: bulkInStock
         })
       });
+      if (res.status === 401) { handleLogout(); return; }
       if (!res.ok) throw new Error('Bulk stock update failed');
       setIsBulkStockOpen(false);
       setSelectedProductIds([]);
@@ -1238,25 +1500,36 @@ export default function App() {
     return { total, outOfStock, activeBrands, activeCats };
   }, [products, categories]);
 
+  const isTrackPage = currentPath === '/track';
+
   return (
     <div className="app-container">
-      {/* Top Info Bar */}
-      <div className="top-info-bar" style={{
-        background: 'linear-gradient(90deg, #15803d, #22c55e)',
-        color: 'white',
-        fontSize: '0.825rem',
-        fontWeight: '600',
-        padding: '0.5rem 1rem',
-        textAlign: 'center',
-        display: 'flex',
-        justifyContent: 'center',
-        alignItems: 'center',
-        gap: '0.5rem',
-        flexWrap: 'wrap'
-      }}>
-        <Info size={14} />
-        <span>In-Store Shopping Only | Visit us in Calgary or Call (403) 497-2777 to check real-time stock availability</span>
+      {/* Global Ambient Motion Background */}
+      <div className="app-bg-motion" aria-hidden="true">
+        <span className="app-orb app-orb-1" />
+        <span className="app-orb app-orb-2" />
+        <span className="app-orb app-orb-3" />
       </div>
+
+      {/* Top Info Bar */}
+      {!isTrackPage && (
+        <div className="top-info-bar" style={{
+          background: 'linear-gradient(90deg, #15803d, #22c55e)',
+          color: 'white',
+          fontSize: '0.825rem',
+          fontWeight: '600',
+          padding: '0.5rem 1rem',
+          textAlign: 'center',
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          gap: '0.5rem',
+          flexWrap: 'wrap'
+        }}>
+          <Info size={14} />
+          <span>In-Store Shopping Only | Visit us in Calgary or Call (403) 497-2777 to check real-time stock availability</span>
+        </div>
+      )}
 
       {/* Dynamic Header */}
       <header className="header">
@@ -1281,7 +1554,7 @@ export default function App() {
           </div>
 
           {/* Search bar (desktop header version) */}
-          {!isAdminPath && (
+          {!isAdminPath && !isTrackPage && (
             <div className="search-container header-search-desktop">
               <Search className="search-icon-left" size={18} />
               <input
@@ -1296,10 +1569,10 @@ export default function App() {
 
           {/* Actions */}
           <div className="header-actions" style={{ display: 'flex', gap: '1.25rem', alignItems: 'center' }}>
-            {isAdminPath ? (
+            {isAdminPath || isTrackPage ? (
               <button className="cart-button-trigger" onClick={() => navigateTo('/')}>
                 <ArrowLeft size={16} />
-                <span>Back to Catalogue</span>
+                <span>{isAdminPath ? 'Back to Catalogue' : 'Back to Store'}</span>
               </button>
             ) : (
               <>
@@ -1337,7 +1610,7 @@ export default function App() {
       </header>
 
       {/* Mobile Search Bar Container (only shown on non-landing pages on mobile) */}
-      {!isAdminPath && currentPath !== '/' && (
+      {!isAdminPath && !isTrackPage && currentPath !== '/' && (
         <div className="mobile-search-bar-container">
           <div className="search-container mobile-search">
             <Search className="search-icon-left" size={18} />
@@ -1410,6 +1683,13 @@ export default function App() {
                   <span className="mobile-badge-list-count">{shoppingList.length}</span>
                 )}
               </button>
+              <button
+                className={`mobile-menu-nav-link ${currentPath === '/track' ? 'active' : ''}`}
+                onClick={() => navigateTo('/track')}
+              >
+                <Truck size={20} />
+                <span>Track Order</span>
+              </button>
             </nav>
 
             <div className="mobile-menu-footer">
@@ -1426,7 +1706,7 @@ export default function App() {
       )}
 
       {/* Sub-Navigation Bar for storefront views */}
-      {!isAdminPath && (
+      {!isAdminPath && !isTrackPage && (
         <nav className="sub-nav">
           <button
             className={`sub-nav-link ${currentPath === '/' ? 'active' : ''}`}
@@ -1473,6 +1753,13 @@ export default function App() {
             {shoppingList.length > 0 && (
               <span className="badge-list-count">{shoppingList.length}</span>
             )}
+          </button>
+          <button
+            className={`sub-nav-link ${currentPath === '/track' ? 'active' : ''}`}
+            onClick={() => navigateTo('/track')}
+          >
+            <Truck size={16} />
+            <span>Track Order</span>
           </button>
         </nav>
       )}
@@ -2085,155 +2372,7 @@ export default function App() {
         )}
 
         {/* ==================== CONTACT PAGE ==================== */}
-        {currentPath === '/contact' && (
-          <div className="contact-layout">
-            {/* Left Column: Info Card */}
-            <div className="contact-info-col">
-              <div className="contact-card-info">
-                <h2 className="feature-title" style={{ fontSize: '1.4rem', borderBottom: '2px solid hsl(var(--color-primary) / 0.15)', paddingBottom: '0.5rem', marginBottom: '0.5rem' }}>Store Information</h2>
-
-                <div className="contact-item-row">
-                  <MapPin className="contact-item-icon" size={20} />
-                  <div className="contact-item-details">
-                    <span className="contact-item-label">Location Address</span>
-                    <span className="contact-item-value">6520 36 St NE Unit 1125, Calgary, AB T3J 2L3, Canada</span>
-                  </div>
-                </div>
-
-                <div className="contact-item-row">
-                  <Phone className="contact-item-icon" size={20} />
-                  <div className="contact-item-details">
-                    <span className="contact-item-label">Phone Helpline</span>
-                    <span className="contact-item-value">+1 (403) 497-2777</span>
-                  </div>
-                </div>
-
-                <div className="contact-item-row">
-                  <Mail className="contact-item-icon" size={20} />
-                  <div className="contact-item-details">
-                    <span className="contact-item-label">Email Support</span>
-                    <span className="contact-item-value">support@mykiranstore.ca</span>
-                  </div>
-                </div>
-
-                <div className="contact-item-row">
-                  <Clock className="contact-item-icon" size={20} style={{ minWidth: '20px' }} />
-                  <div className="contact-item-details">
-                    <span className="contact-item-label">Store Hours</span>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', fontSize: '0.9rem', color: 'hsl(var(--color-text-dark))', marginTop: '0.35rem' }}>
-                      <span style={{ display: 'flex', justifyContent: 'space-between', gap: '1.5rem' }}>
-                        <strong>Mon - Thu, Sun:</strong> <span>10:30 AM - 9:00 PM</span>
-                      </span>
-                      <span style={{ display: 'flex', justifyContent: 'space-between', gap: '1.5rem' }}>
-                        <strong>Fri & Sat:</strong> <span>10:30 AM - 10:00 PM</span>
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="contact-item-row">
-                  <Calendar className="contact-item-icon" size={20} />
-                  <div className="contact-item-details">
-                    <span className="contact-item-label">Availability</span>
-                    <span className="contact-item-value">Open 7 days a week</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Embedded Live Google Map */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                <iframe
-                  src="https://maps.google.com/maps?q=6520%2036%20St%20NE%20Unit%201125,%20Calgary,%20AB%20T3J%202L3&t=&z=15&ie=UTF8&iwloc=&output=embed"
-                  width="100%"
-                  height="280"
-                  style={{ border: 0, borderRadius: 'var(--radius-md)', boxShadow: 'var(--shadow-sm)' }}
-                  allowFullScreen=""
-                  loading="lazy"
-                  title="Google Maps Location"
-                ></iframe>
-
-                <a
-                  href="https://maps.app.goo.gl/mjEDAobe9SAdxDKy7"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="btn-secondary"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.5rem',
-                    textDecoration: 'none',
-                    fontSize: '0.85rem',
-                    padding: '0.65rem 1rem',
-                    fontWeight: 700
-                  }}
-                >
-                  <MapPin size={16} style={{ color: 'hsl(var(--color-primary-dark))' }} />
-                  <span>Open in Google Maps App</span>
-                </a>
-              </div>
-            </div>
-
-            {/* Right Column: Contact form */}
-            <div className="contact-form-card">
-              <h2 className="feature-title" style={{ fontSize: '1.4rem', borderBottom: '2px solid hsl(var(--color-primary) / 0.15)', paddingBottom: '0.5rem' }}>Send Us a Message</h2>
-              <p style={{ fontSize: '0.875rem', color: 'hsl(var(--color-text-muted))', marginTop: '-0.75rem' }}>
-                Have questions about product availability or bulk orders? Leave your details below and we will contact you.
-              </p>
-
-              <form onSubmit={(e) => {
-                e.preventDefault();
-                alert(`Thank you, ${contactName}! Your message has been sent. We will get back to you shortly.`);
-                setContactName('');
-                setContactEmail('');
-                setContactMessage('');
-              }} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', marginTop: '0.5rem' }}>
-                <div className="form-group">
-                  <label className="form-label">Full Name</label>
-                  <input
-                    type="text"
-                    className="form-input-text"
-                    placeholder="Enter your name"
-                    value={contactName}
-                    onChange={(e) => setContactName(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Email Address</label>
-                  <input
-                    type="email"
-                    className="form-input-text"
-                    placeholder="Enter your email"
-                    value={contactEmail}
-                    onChange={(e) => setContactEmail(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Message</label>
-                  <textarea
-                    className="form-textarea"
-                    placeholder="Type your message here..."
-                    value={contactMessage}
-                    onChange={(e) => setContactMessage(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  className="btn-primary"
-                  style={{ height: '46px', width: '100%', marginTop: '0.5rem', display: 'flex', justifyContent: 'center', alignItems: 'center', fontSize: '0.95rem' }}
-                >
-                  Submit Message
-                </button>
-              </form>
-            </div>
-          </div>
-        )}
+        {currentPath === '/contact' && <ContactPage />}
 
         {/* ==================== SHOP FRONT VIEW ==================== */}
         {currentPath === '/products' && (
@@ -2411,11 +2550,16 @@ export default function App() {
                 )}
               </main>
 
-              {/* Mobile Bottom Filter Action Bar */}
+              {/* Mobile Bottom Filter & My List Action Bar */}
               <div className="mobile-bottom-bar">
-                <button className="mobile-filter-btn" onClick={() => setIsMobileFilterOpen(true)}>
+                <button type="button" className="mobile-filter-btn" onClick={() => setIsMobileFilterOpen(true)}>
                   <SlidersHorizontal size={16} />
-                  <span>FILTER & SORT</span>
+                  <span>FILTER &amp; SORT</span>
+                </button>
+                <button type="button" className="mobile-mylist-btn" onClick={() => navigateTo('/mylist')}>
+                  <ClipboardList size={16} />
+                  <span>MY LIST</span>
+                  <span className="mobile-bottom-count">{shoppingList.length}</span>
                 </button>
               </div>
 
@@ -2595,334 +2739,62 @@ export default function App() {
                   Thanks{whatsappOrderStatus.customerName ? `, ${whatsappOrderStatus.customerName}` : ''}! Your {whatsappOrderStatus.fulfillment === 'delivery' ? 'delivery' : 'in-store pickup'} order ({whatsappOrderStatus.itemCount || 0} {whatsappOrderStatus.itemCount === 1 ? 'item' : 'items'}) has been sent to our Calgary store team and your shopping list is now cleared.
                 </p>
                 <div className="wa-success-actions">
+                  {whatsappOrderStatus.orderRef && (
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      onClick={() => {
+                        const ref = whatsappOrderStatus.orderRef;
+                        setWhatsappOrderStatus(null);
+                        navigateTo(`/track?id=${encodeURIComponent(ref)}`);
+                      }}
+                      style={{ padding: '0.75rem 1.75rem', fontSize: '0.95rem' }}
+                    >
+                      Track Order ({whatsappOrderStatus.orderRef})
+                    </button>
+                  )}
                   <button
                     type="button"
-                    className="btn-primary"
+                    className="btn-wa-secondary"
                     onClick={() => {
                       setWhatsappOrderStatus(null);
                       navigateTo('/products');
                     }}
-                    style={{ padding: '0.75rem 1.75rem', fontSize: '0.95rem' }}
                   >
                     Browse More Products
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-wa-secondary"
-                    onClick={() => setWhatsappOrderStatus(null)}
-                  >
-                    Done
                   </button>
                 </div>
               </div>
             ) : shoppingList.length > 0 ? (
               <>
                 {/* WhatsApp Order Card */}
-                {whatsappOrderStatus?.stage === 'confirm' ? (
-                  <div className="whatsapp-confirm-card">
-                    <div className="wa-confirm-icon">
-                      <Check size={24} />
-                    </div>
-                    <h2 className="whatsapp-order-title">Did you send the message in WhatsApp?</h2>
-                    <p className="whatsapp-order-desc">
-                      Once you tap Send in WhatsApp for order <strong>{whatsappOrderStatus.orderRef}</strong>, confirm below to clear your list.
-                    </p>
-                    <div className="wa-confirm-actions">
-                      <button
-                        type="button"
-                        className="btn-whatsapp-order"
-                        onClick={handleConfirmWhatsAppSent}
-                      >
-                        <Check size={18} />
-                        <span>Yes, Message Sent (Clear List)</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-wa-secondary"
-                        onClick={() => setWhatsappOrderStatus(null)}
-                      >
-                        Not Yet / Edit Order
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <form className="whatsapp-order-card" onSubmit={handleSendWhatsAppOrder}>
-                    <div className="whatsapp-order-header">
-                      <div className="whatsapp-order-title-group">
-                        <span className="whatsapp-badge">Direct Store Order</span>
-                        <h2 className="whatsapp-order-title">Order via WhatsApp</h2>
-                        <p className="whatsapp-order-desc">
-                          Send your {shoppingList.length} {shoppingList.length === 1 ? 'item' : 'items'} straight to our Calgary store team. Pay on pickup or delivery.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="whatsapp-fulfillment-toggle" role="group" aria-label="Fulfillment method">
-                      <button
-                        type="button"
-                        className={`fulfillment-option ${orderDetails.fulfillment === 'pickup' ? 'active' : ''}`}
-                        onClick={() => updateOrderDetail('fulfillment', 'pickup')}
-                      >
-                        <ShoppingBag size={16} />
-                        <span>In-Store Pickup</span>
-                      </button>
-                      <button
-                        type="button"
-                        className={`fulfillment-option ${orderDetails.fulfillment === 'delivery' ? 'active' : ''}`}
-                        onClick={() => updateOrderDetail('fulfillment', 'delivery')}
-                      >
-                        <Truck size={16} />
-                        <span>Local Delivery</span>
-                      </button>
-                    </div>
-
-                    <div className="whatsapp-order-fields">
-                      <div className="whatsapp-field">
-                        <label htmlFor="wa-customer-name">Your Name *</label>
-                        <input
-                          id="wa-customer-name"
-                          type="text"
-                          placeholder="e.g. Ravi Kumar"
-                          value={orderDetails.customerName}
-                          onChange={(e) => updateOrderDetail('customerName', e.target.value)}
-                        />
-                      </div>
-                      <div className="whatsapp-field">
-                        <label htmlFor="wa-customer-phone">Phone Number *</label>
-                        <input
-                          id="wa-customer-phone"
-                          type="tel"
-                          placeholder="e.g. (403) 555-0192"
-                          value={orderDetails.customerPhone}
-                          onChange={(e) => updateOrderDetail('customerPhone', e.target.value)}
-                        />
-                      </div>
-                      {orderDetails.fulfillment === 'delivery' && (
-                        <>
-                          <div className="whatsapp-field whatsapp-field-full">
-                            <button
-                              type="button"
-                              className="btn-use-location"
-                              onClick={handleUseCurrentLocation}
-                              disabled={locatingAddress}
-                            >
-                              <MapPin size={16} />
-                              <span>{locatingAddress ? 'Detecting your location...' : 'Use My Current Location'}</span>
-                            </button>
-                          </div>
-                          <div className="whatsapp-field postal-autocomplete-wrap">
-                            <label htmlFor="wa-customer-address">Street Address * (Calgary / Airdrie)</label>
-                            <div className="input-with-clear">
-                              <input
-                                id="wa-customer-address"
-                                type="text"
-                                autoComplete="street-address"
-                                placeholder="e.g. 6520 36 St NE"
-                                value={orderDetails.address}
-                                onFocus={() => setAddressDropdownOpen(true)}
-                                onBlur={() => setTimeout(() => setAddressDropdownOpen(false), 150)}
-                                onKeyDown={(e) => {
-                                  if (!addressDropdownOpen || addressSuggestions.length === 0) return;
-                                  if (e.key === 'ArrowDown') {
-                                    e.preventDefault();
-                                    setAddressActiveIdx(prev => (prev + 1) % addressSuggestions.length);
-                                  } else if (e.key === 'ArrowUp') {
-                                    e.preventDefault();
-                                    setAddressActiveIdx(prev => (prev <= 0 ? addressSuggestions.length - 1 : prev - 1));
-                                  } else if (e.key === 'Enter' && addressActiveIdx >= 0) {
-                                    e.preventDefault();
-                                    updateOrderDetail('address', addressSuggestions[addressActiveIdx]);
-                                    setAddressDropdownOpen(false);
-                                    setAddressActiveIdx(-1);
-                                  } else if (e.key === 'Escape') {
-                                    setAddressDropdownOpen(false);
-                                  }
-                                }}
-                                onChange={(e) => {
-                                  updateOrderDetail('address', e.target.value);
-                                  setAddressDropdownOpen(true);
-                                }}
-                              />
-                              {addressSearching && <span className="input-spinner" aria-hidden="true" />}
-                              {!addressSearching && orderDetails.address && (
-                                <button
-                                  type="button"
-                                  className="input-clear-btn"
-                                  aria-label="Clear street address"
-                                  onClick={() => {
-                                    updateOrderDetail('address', '');
-                                    setAddressSuggestions([]);
-                                  }}
-                                >
-                                  <X size={14} />
-                                </button>
-                              )}
-                            </div>
-                            {addressDropdownOpen && (addressSuggestions.length > 0 || (addressSearching && (orderDetails.address || '').trim().length >= 2)) && (
-                              <ul className="postal-suggestions-list" role="listbox" aria-label="Matching street addresses">
-                                {addressSuggestions.length > 0 ? (
-                                  addressSuggestions.map((addr, idx) => (
-                                    <li key={addr}>
-                                      <button
-                                        type="button"
-                                        className={`postal-suggestion-item ${idx === addressActiveIdx ? 'highlighted' : ''}`}
-                                        onMouseEnter={() => setAddressActiveIdx(idx)}
-                                        onMouseDown={(e) => {
-                                          e.preventDefault();
-                                          updateOrderDetail('address', addr);
-                                          setAddressDropdownOpen(false);
-                                          setAddressActiveIdx(-1);
-                                        }}
-                                      >
-                                        <MapPin size={14} style={{ color: '#15803d', flexShrink: 0 }} />
-                                        <span className="postal-area-text">{addr}</span>
-                                      </button>
-                                    </li>
-                                  ))
-                                ) : (
-                                  <li className="postal-suggestion-hint">Searching Calgary &amp; Airdrie addresses...</li>
-                                )}
-                              </ul>
-                            )}
-                          </div>
-
-                          <div className="whatsapp-field">
-                            <label htmlFor="wa-customer-unit">Unit / Apt / Suite (Optional)</label>
-                            <input
-                              id="wa-customer-unit"
-                              type="text"
-                              autoComplete="address-line2"
-                              placeholder="e.g. Unit 1125, Apt 4B, Basement"
-                              value={orderDetails.unit || ''}
-                              onChange={(e) => updateOrderDetail('unit', e.target.value)}
-                            />
-                          </div>
-
-                          <div className="whatsapp-field whatsapp-field-full postal-autocomplete-wrap">
-                            <label htmlFor="wa-postal-code">Delivery Postal Code * (Calgary NE, Downtown &amp; Airdrie)</label>
-                            <div className="input-with-clear">
-                              <input
-                                id="wa-postal-code"
-                                type="text"
-                                autoComplete="postal-code"
-                                maxLength={7}
-                                placeholder="e.g. T3J 2L3"
-                                value={orderDetails.postalCode || ''}
-                                onFocus={() => setPostalDropdownOpen(true)}
-                                onBlur={() => setTimeout(() => setPostalDropdownOpen(false), 150)}
-                                onKeyDown={(e) => {
-                                  if (!postalDropdownOpen || postalSuggestions.length === 0) return;
-                                  if (e.key === 'ArrowDown') {
-                                    e.preventDefault();
-                                    setPostalActiveIdx(prev => (prev + 1) % postalSuggestions.length);
-                                  } else if (e.key === 'ArrowUp') {
-                                    e.preventDefault();
-                                    setPostalActiveIdx(prev => (prev <= 0 ? postalSuggestions.length - 1 : prev - 1));
-                                  } else if (e.key === 'Enter' && postalActiveIdx >= 0) {
-                                    e.preventDefault();
-                                    updateOrderDetail('postalCode', postalSuggestions[postalActiveIdx].code);
-                                    setPostalDropdownOpen(false);
-                                    setPostalActiveIdx(-1);
-                                  } else if (e.key === 'Escape') {
-                                    setPostalDropdownOpen(false);
-                                  }
-                                }}
-                                onChange={(e) => {
-                                  const raw = e.target.value.toUpperCase().replace(/[^A-Z0-9\s]/g, '');
-                                  const compact = raw.replace(/\s+/g, '').slice(0, 6);
-                                  const formatted = compact.length > 3 ? `${compact.slice(0, 3)} ${compact.slice(3)}` : compact;
-                                  updateOrderDetail('postalCode', formatted);
-                                  setPostalDropdownOpen(true);
-                                  setPostalActiveIdx(-1);
-                                }}
-                              />
-                              {orderDetails.postalCode && (
-                                <button
-                                  type="button"
-                                  className="input-clear-btn"
-                                  aria-label="Clear postal code"
-                                  onClick={() => {
-                                    updateOrderDetail('postalCode', '');
-                                    setPostalActiveIdx(-1);
-                                  }}
-                                >
-                                  <X size={14} />
-                                </button>
-                              )}
-                            </div>
-                            {postalDropdownOpen && postalSuggestions.length > 0 && normalizedPostalInput.length < 6 && (
-                              <div className="postal-suggestions-list postal-chips-dropdown" role="listbox" aria-label="Matching postal codes">
-                                <div className="postal-chips-header">
-                                  <span>{postalSuggestions[0].city}</span>
-                                  <span>•</span>
-                                  <span>{postalSuggestions[0].area}</span>
-                                </div>
-                                <div className="postal-chips-grid">
-                                  {postalSuggestions.map((item, idx) => (
-                                    <button
-                                      key={item.code}
-                                      type="button"
-                                      className={`postal-chip-btn ${idx === postalActiveIdx ? 'highlighted' : ''}`}
-                                      onMouseEnter={() => setPostalActiveIdx(idx)}
-                                      onMouseDown={(e) => {
-                                        e.preventDefault();
-                                        updateOrderDetail('postalCode', item.code);
-                                        setPostalDropdownOpen(false);
-                                        setPostalActiveIdx(-1);
-                                      }}
-                                    >
-                                      {item.code}
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                            {matchedPostalInfo && (
-                              <div className={`postal-eligibility-badge ${matchedPostalInfo.eligible ? 'eligible' : 'ineligible'}`}>
-                                {matchedPostalInfo.eligible ? (
-                                  <>
-                                    <Check size={14} />
-                                    <span>
-                                      Delivery Available: <strong>{matchedPostalInfo.area}</strong>
-                                      {matchedPostalInfo.city ? ` (${matchedPostalInfo.city})` : ''}
-                                    </span>
-                                  </>
-                                ) : (
-                                  <span>
-                                    Postal code prefix <strong>{matchedPostalInfo.fsa}</strong> is outside our Calgary NE / Downtown / Airdrie delivery zones.
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        </>
-                      )}
-                      <div className="whatsapp-field whatsapp-field-full">
-                        <label htmlFor="wa-order-notes">Notes / Substitutions (Optional)</label>
-                        <input
-                          id="wa-order-notes"
-                          type="text"
-                          placeholder="e.g. Call when ready, ripe mangoes preferred"
-                          value={orderDetails.notes}
-                          onChange={(e) => updateOrderDetail('notes', e.target.value)}
-                        />
-                      </div>
-                    </div>
-
-                    {orderFormError && (
-                      <div className="whatsapp-order-error" role="alert">
-                        {orderFormError}
-                      </div>
-                    )}
-
-                    <button type="submit" className="btn-whatsapp-order">
-                      <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
-                        <path d="M12.031 2c-5.516 0-9.969 4.453-9.969 9.969 0 1.766.469 3.484 1.344 5l-1.406 5.156 5.281-1.375c1.469.797 3.109 1.219 4.75 1.219 5.516 0 9.969-4.453 9.969-9.969S17.547 2 12.031 2zm5.813 14.125c-.25.703-1.438 1.344-2 1.422-.516.078-1.172.109-1.891-.125-.438-.141-1-.328-1.719-.641-3.031-1.313-5-4.375-5.156-4.578-.156-.203-1.234-1.641-1.234-3.125 0-1.484.781-2.219 1.063-2.516.281-.297.609-.375.813-.375.203 0 .406.016.578.016.188 0 .438-.078.688.531.25.609.859 2.094.938 2.25.078.156.125.344.031.547-.094.203-.141.328-.281.5-.141.172-.297.375-.422.5-.141.141-.281.297-.125.578.156.281.703 1.156 1.516 1.875 1.047.938 1.922 1.234 2.203 1.375.281.141.438.125.609-.063.172-.188.703-.813.891-1.094.188-.281.375-.234.625-.141.25.094 1.609.766 1.891.906.281.141.469.203.531.328.063.125.063.703-.188 1.406z" />
-                      </svg>
-                      <span>Send Order via WhatsApp</span>
-                    </button>
-                  </form>
-                )}
+                <WhatsAppOrderCard
+                  shoppingListCount={shoppingList.length}
+                  orderDetails={orderDetails}
+                  orderFormError={orderFormError}
+                  whatsappOrderStatus={whatsappOrderStatus}
+                  setWhatsappOrderStatus={setWhatsappOrderStatus}
+                  onUpdateOrderDetail={updateOrderDetail}
+                  onAddressInputChange={handleAddressInputChange}
+                  onSendOrder={handleSendWhatsAppOrder}
+                  onConfirmSent={handleConfirmWhatsAppSent}
+                  onUseCurrentLocation={handleUseCurrentLocation}
+                  locatingAddress={locatingAddress}
+                  addressSuggestions={addressSuggestions}
+                  setAddressSuggestions={setAddressSuggestions}
+                  addressDropdownOpen={addressDropdownOpen}
+                  setAddressDropdownOpen={setAddressDropdownOpen}
+                  addressSearching={addressSearching}
+                  addressActiveIdx={addressActiveIdx}
+                  setAddressActiveIdx={setAddressActiveIdx}
+                  postalSuggestions={postalSuggestions}
+                  postalDropdownOpen={postalDropdownOpen}
+                  setPostalDropdownOpen={setPostalDropdownOpen}
+                  postalActiveIdx={postalActiveIdx}
+                  setPostalActiveIdx={setPostalActiveIdx}
+                  normalizedPostalInput={normalizedPostalInput}
+                  matchedPostalInfo={matchedPostalInfo}
+                />
 
                 {/* Share & Clear Action Card */}
                 <div className="mylist-actions-card">
@@ -3067,199 +2939,28 @@ export default function App() {
           </div>
         )}
 
-        {/* ==================== LOCATION & HOURS PAGE ==================== */}
-        {currentPath === '/location' && (
-          <div className="location-page-layout" style={{ maxWidth: '1200px', margin: '0 auto', padding: '2.5rem 1.5rem', width: '100%' }}>
-            <div className="location-header" style={{ marginBottom: '2.5rem', textAlign: 'center' }}>
-              <span style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                background: 'hsl(var(--color-success-bg))',
-                color: 'hsl(var(--color-success))',
-                fontWeight: '700',
-                fontSize: '0.85rem',
-                padding: '0.35rem 0.85rem',
-                borderRadius: '9999px',
-                marginBottom: '0.75rem'
-              }}>
-                <MapPin size={16} /> Northeast Calgary Storefront
-              </span>
-              <h1 style={{ fontSize: '2.2rem', fontWeight: 800, color: 'hsl(var(--color-text-dark))', fontFamily: 'var(--font-family-title)' }}>
-                Visit My Kirana Store in Northeast Calgary
-              </h1>
-              <p style={{ fontSize: '1.05rem', color: 'hsl(var(--color-text-muted))', maxWidth: '680px', margin: '0.75rem auto 0 auto', lineHeight: '1.6' }}>
-                Your local destination at 6520 36 St NE, Unit 1125 for authentic Indian groceries, fresh produce, basmati rice, flours, hand-ground spices, and daily staples.
-              </p>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.75rem', marginBottom: '3rem' }}>
-              {/* Store Address Card */}
-              <div style={{ background: 'white', border: '1px solid hsl(var(--color-border))', borderRadius: '16px', padding: '2rem', boxShadow: 'var(--shadow-sm)' }}>
-                <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: '#d1fae5', color: '#065f46', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1.25rem' }}>
-                  <MapPin size={24} />
-                </div>
-                <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'hsl(var(--color-text-dark))', marginBottom: '0.75rem' }}>Store Address</h2>
-                <p style={{ fontSize: '0.95rem', color: 'hsl(var(--color-text-muted))', lineHeight: 1.6, marginBottom: '1.25rem' }}>
-                  <strong>My Kirana Store</strong><br />
-                  6520 36 St NE Unit 1125<br />
-                  Calgary, AB T3J 2L3<br />
-                  Canada
-                </p>
-                <a
-                  href="https://maps.app.goo.gl/CcYCfES5xPNcnS6w7"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn-primary"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', textDecoration: 'none', padding: '0.65rem 1.25rem', fontSize: '0.9rem', borderRadius: '10px', fontWeight: 700 }}
-                >
-                  Get Driving Directions <ExternalLink size={16} />
-                </a>
-              </div>
-
-              {/* Store Hours Card */}
-              <div style={{ background: 'white', border: '1px solid hsl(var(--color-border))', borderRadius: '16px', padding: '2rem', boxShadow: 'var(--shadow-sm)' }}>
-                <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: '#e0f2fe', color: '#0369a1', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1.25rem' }}>
-                  <Clock size={24} />
-                </div>
-                <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'hsl(var(--color-text-dark))', marginBottom: '0.75rem' }}>Store Hours & Holidays</h2>
-                <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 1.25rem 0', display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.92rem', color: 'hsl(var(--color-text-dark))' }}>
-                  <li style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px dashed #e2e8f0', paddingBottom: '0.35rem' }}>
-                    <span>Mon - Thu, Sun:</span> <strong>10:30 AM - 9:00 PM</strong>
-                  </li>
-                  <li style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span>Fri & Sat:</span> <strong>10:30 AM - 10:00 PM</strong>
-                  </li>
-                </ul>
-                <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '0.75rem 1rem', fontSize: '0.825rem', color: 'hsl(var(--color-text-muted))', display: 'flex', gap: '0.5rem', alignItems: 'flex-start' }}>
-                  <Calendar size={16} style={{ color: '#0369a1', flexShrink: 0, marginTop: '2px' }} />
-                  <span><strong>Open 7 Days a Week.</strong> We remain open during standard operating hours on statutory holidays unless noted.</span>
-                </div>
-              </div>
-
-              {/* Store Contact Card */}
-              <div style={{ background: 'white', border: '1px solid hsl(var(--color-border))', borderRadius: '16px', padding: '2rem', boxShadow: 'var(--shadow-sm)' }}>
-                <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: '#fef3c7', color: '#b45309', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1.25rem' }}>
-                  <Phone size={24} />
-                </div>
-                <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'hsl(var(--color-text-dark))', marginBottom: '0.75rem' }}>Contact & Socials</h2>
-                <p style={{ fontSize: '0.95rem', color: 'hsl(var(--color-text-dark))', display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
-                  <Phone size={16} style={{ color: '#b45309' }} /> <a href="tel:+14034972777" style={{ color: 'inherit', textDecoration: 'none', fontWeight: 600 }}>+1 (403) 497-2777</a>
-                </p>
-                <p style={{ fontSize: '0.95rem', color: 'hsl(var(--color-text-dark))', display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
-                  <Mail size={16} style={{ color: '#b45309' }} /> <a href="mailto:support@mykiranstore.ca" style={{ color: 'inherit', textDecoration: 'none', fontWeight: 600 }}>support@mykiranstore.ca</a>
-                </p>
-                <div style={{ display: 'flex', gap: '0.6rem', marginBottom: '1rem' }}>
-                  <a href="https://www.instagram.com/mykiranastore_ca/?hl=en" target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', background: '#fdf2f8', color: '#db2777', padding: '0.35rem 0.75rem', borderRadius: '8px', fontSize: '0.825rem', fontWeight: 700, textDecoration: 'none' }}>
-                    Instagram ↗
-                  </a>
-                  <a href="https://www.facebook.com/mykiranastoreca/" target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', background: '#eff6ff', color: '#1d4ed8', padding: '0.35rem 0.75rem', borderRadius: '8px', fontSize: '0.825rem', fontWeight: 700, textDecoration: 'none' }}>
-                    Facebook ↗
-                  </a>
-                </div>
-                <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '10px', padding: '0.75rem 1rem', fontSize: '0.825rem', color: '#92400e', display: 'flex', gap: '0.5rem', alignItems: 'flex-start' }}>
-                  <Info size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
-                  <span>In-Store Shopping & Phone Inquiry Available. Online delivery is not offered at this location.</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Interactive Map Embed Container */}
-            <div style={{ background: 'white', border: '1px solid hsl(var(--color-border))', borderRadius: '20px', padding: '1.5rem', boxShadow: 'var(--shadow-sm)' }}>
-              <h2 style={{ fontSize: '1.3rem', fontWeight: 700, color: 'hsl(var(--color-text-dark))', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <MapPin size={20} style={{ color: 'hsl(var(--color-primary))' }} /> Interactive Google Maps Location
-              </h2>
-              <div style={{ borderRadius: '14px', overflow: 'hidden' }}>
-                <iframe
-                  title="My Kirana Store Location Map"
-                  src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d2506.12604812345!2d-113.9837743234125!3d51.11084197957134!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x537165eb920f10cb%3A0xd8e2b5de9b599ea4!2sMy%20Kirana%20Store!5e0!3m2!1sen!2sca!4v1700000000000!5m2!1sen!2sca"
-                  width="100%"
-                  height="420"
-                  style={{ border: 0, borderRadius: '14px' }}
-                  allowFullScreen=""
-                  loading="lazy"
-                  referrerPolicy="no-referrer-when-downgrade"
-                ></iframe>
-              </div>
-            </div>
-          </div>
+        {/* ==================== TRACK ORDER VIEW ==================== */}
+        {currentPath === '/track' && (
+          <TrackOrderPage
+            trackOrderInput={trackOrderInput}
+            setTrackOrderInput={setTrackOrderInput}
+            trackedOrder={trackedOrder}
+            trackOrderLoading={trackOrderLoading}
+            trackOrderError={trackOrderError}
+            onLookupOrder={lookupOrderByRef}
+          />
         )}
+
+        {/* ==================== LOCATION & HOURS PAGE ==================== */}
+        {currentPath === '/location' && <LocationPage />}
 
         {/* ==================== WEEKLY OFFERS PAGE ==================== */}
         {currentPath === '/offers' && (
-          <div className="offers-page-layout" style={{ maxWidth: '1200px', margin: '0 auto', padding: '2.5rem 1.5rem', width: '100%' }}>
-            <div className="offers-header" style={{ marginBottom: '2.5rem', textAlign: 'center' }}>
-              <span style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                background: '#fef3c7',
-                color: '#b45309',
-                fontWeight: '700',
-                fontSize: '0.85rem',
-                padding: '0.35rem 0.85rem',
-                borderRadius: '9999px',
-                marginBottom: '0.75rem'
-              }}>
-                <Sparkles size={16} /> In-Store Specials & Promotions
-              </span>
-              <h1 style={{ fontSize: '2.2rem', fontWeight: 800, color: 'hsl(var(--color-text-dark))', fontFamily: 'var(--font-family-title)' }}>
-                Weekly Grocery Offers & Deals
-              </h1>
-              <p style={{ fontSize: '1.05rem', color: 'hsl(var(--color-text-muted))', maxWidth: '680px', margin: '0.75rem auto 0 auto', lineHeight: '1.6' }}>
-                Browse active weekly flyer promotions and special in-store rollbacks at My Kirana Store in Calgary NE (6520 36 St NE Unit 1125).
-              </p>
-            </div>
-
-            {instagramFeedData.posts && instagramFeedData.posts.length > 0 ? (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '2rem' }}>
-                {instagramFeedData.posts.map((post, idx) => (
-                  <div key={post.id || idx} style={{ background: 'white', border: '1px solid hsl(var(--color-border))', borderRadius: '16px', overflow: 'hidden', boxShadow: 'var(--shadow-sm)', display: 'flex', flexDirection: 'column' }}>
-                    <div
-                      style={{ position: 'relative', aspectRatio: '4/5', background: '#f8fafc', cursor: 'pointer', overflow: 'hidden' }}
-                      onClick={() => setActiveFlyerIndex(idx)}
-                    >
-                      <img
-                        src={post.imageUrl}
-                        alt={post.caption || 'Weekly Offer Flyer'}
-                        style={{ width: '100%', height: '100%', objectFit: 'cover', transition: 'transform 0.3s' }}
-                        loading="lazy"
-                      />
-                      <span style={{ position: 'absolute', top: '0.85rem', left: '0.85rem', background: 'rgba(21, 128, 61, 0.9)', color: 'white', fontSize: '0.75rem', fontWeight: 700, padding: '0.3rem 0.65rem', borderRadius: '9999px', boxShadow: 'var(--shadow-sm)' }}>
-                        Weekly Flyer Deal
-                      </span>
-                    </div>
-                    <div style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', flex: 1, gap: '0.75rem' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.8rem', color: 'hsl(var(--color-text-muted))', fontWeight: 600 }}>
-                        <Calendar size={14} /> <span>{post.date || 'In-Store Promotion'}</span>
-                      </div>
-                      <p style={{ fontSize: '0.9rem', color: 'hsl(var(--color-text-dark))', lineHeight: 1.5, margin: 0, flex: 1 }}>
-                        {post.caption}
-                      </p>
-                      <button
-                        className="btn-primary"
-                        onClick={() => setActiveFlyerIndex(idx)}
-                        style={{ width: '100%', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '0.5rem', padding: '0.6rem', fontSize: '0.85rem', borderRadius: '10px', marginTop: '0.5rem', fontWeight: 700 }}
-                      >
-                        View Full Flyer <ZoomIn size={16} />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div style={{ background: 'white', border: '1px solid hsl(var(--color-border))', borderRadius: '20px', padding: '4rem 2rem', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1.25rem', maxWidth: '560px', margin: '0 auto' }}>
-                <Sparkles size={52} style={{ color: '#b45309' }} />
-                <h3 style={{ fontSize: '1.4rem', fontWeight: 800, color: 'hsl(var(--color-text-dark))' }}>No Active Promotional Flyer Today</h3>
-                <p style={{ fontSize: '0.95rem', color: 'hsl(var(--color-text-muted))', lineHeight: 1.6 }}>
-                  We currently have no active promotional flyer posted. Visit us in-store at 6520 36 St NE Unit 1125 for daily rollbacks and everyday low prices on Indian groceries!
-                </p>
-                <button className="btn-primary" onClick={() => navigateTo('/location')} style={{ padding: '0.75rem 1.5rem', fontSize: '0.9rem', borderRadius: '12px', fontWeight: 700 }}>
-                  Get Store Directions & Hours
-                </button>
-              </div>
-            )}
-          </div>
+          <OffersPage
+            posts={instagramFeedData.posts}
+            onSelectFlyer={setActiveFlyerIndex}
+            onNavigateLocation={() => navigateTo('/location')}
+          />
         )}
 
         {/* ==================== ADMIN LOGIN PAGE ==================== */}
@@ -3365,19 +3066,63 @@ export default function App() {
         )}
 
         {/* ==================== BACKEND ADMIN VIEW ==================== */}
-        {isAdminPath && isLoggedIn && (
+        {isAdminPath && isLoggedIn && (() => {
+          const pendingCount = adminOrders.filter(o => o.status === 'Pending' || o.status === 'Packing').length;
+          const readyCount = adminOrders.filter(o => o.status === 'Ready' || o.status === 'Out for Delivery').length;
+          const completedCount = adminOrders.filter(o => o.status === 'Completed').length;
+
+          const filteredOrders = adminOrders.filter(o => {
+            const matchesStatus = orderStatusFilter === 'All' || o.status === orderStatusFilter;
+            const q = orderSearchTerm.trim().toLowerCase();
+            if (!q) return matchesStatus;
+            const hay = `${o.orderRef} ${o.customerName} ${o.customerPhone} ${o.address} ${o.postalCode}`.toLowerCase();
+            return matchesStatus && hay.includes(q);
+          });
+
+          return (
           <div className="admin-dashboard">
             <div className="admin-header-bar">
               <div className="admin-title">
                 <span>Backoffice Panel</span>
-                Catalogue Manager
+                {adminTab === 'orders' ? 'Orders Tracker' : 'Catalogue Manager'}
+              </div>
+
+              <div className="admin-tab-switcher" role="tablist" aria-label="Admin sections">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={adminTab === 'orders'}
+                  className={`admin-tab-btn ${adminTab === 'orders' ? 'active' : ''}`}
+                  onClick={() => { setAdminTab('orders'); fetchOrders(true); }}
+                >
+                  <ClipboardList size={16} />
+                  <span>Orders</span>
+                  {pendingCount > 0 && <span className="admin-tab-badge">{pendingCount}</span>}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={adminTab === 'products'}
+                  className={`admin-tab-btn ${adminTab === 'products' ? 'active' : ''}`}
+                  onClick={() => setAdminTab('products')}
+                >
+                  <ShoppingBag size={16} />
+                  <span>Catalogue ({stats.total})</span>
+                </button>
               </div>
 
               <div style={{ display: 'flex', gap: '0.75rem' }}>
-                <button className="admin-btn admin-btn-primary" onClick={handleOpenAddForm}>
-                  <Plus size={18} />
-                  <span>Add New Product</span>
-                </button>
+                {adminTab === 'orders' ? (
+                  <button className="admin-btn admin-btn-primary" onClick={() => fetchOrders()} disabled={ordersLoading}>
+                    <RefreshCw size={16} className={ordersLoading ? 'spin-sync-icon' : ''} />
+                    <span>{ordersLoading ? 'Refreshing...' : 'Refresh Orders'}</span>
+                  </button>
+                ) : (
+                  <button className="admin-btn admin-btn-primary" onClick={handleOpenAddForm}>
+                    <Plus size={18} />
+                    <span>Add New Product</span>
+                  </button>
+                )}
                 <button
                   className="admin-btn admin-btn-secondary"
                   onClick={handleLogout}
@@ -3387,6 +3132,22 @@ export default function App() {
                 </button>
               </div>
             </div>
+
+            {adminTab === 'orders' ? (
+              <AdminOrdersDashboard
+                orders={adminOrders}
+                ordersLoading={ordersLoading}
+                orderStatusFilter={orderStatusFilter}
+                setOrderStatusFilter={setOrderStatusFilter}
+                orderSearchTerm={orderSearchTerm}
+                setOrderSearchTerm={setOrderSearchTerm}
+                onUpdateStatus={handleUpdateOrderStatus}
+                onUpdateDeliveryDate={handleUpdateDeliveryDate}
+                onNotifyCustomer={handleNotifyCustomerWhatsApp}
+                onDeleteOrder={handleDeleteOrder}
+              />
+            ) : (
+              <>
 
             {/* Overview Stats Cards */}
             <div className="admin-stats">
@@ -3652,8 +3413,11 @@ export default function App() {
                 <p className="empty-desc">No products fit your search criteria in the admin catalog list.</p>
               </div>
             )}
+              </>
+            )}
           </div>
-        )}
+          );
+        })()}
       </>
 
       {/* ==================== CREATE / EDIT MODAL ==================== */}
@@ -4093,124 +3857,13 @@ export default function App() {
       )}
 
       {/* Premium Footer */}
-      <footer className="footer">
-        <div className="footer-inner">
-          <div className="footer-top">
-            <div className="footer-brand">
-              <div className="logo-container" style={{ cursor: 'default', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <img
-                  src="/logo-icon.png"
-                  alt="Logo Icon"
-                  style={{ height: '40px', objectFit: 'contain' }}
-                  onError={(e) => { e.target.style.display = 'none'; }}
-                />
-                <img
-                  src="/logo-text.png"
-                  alt="Logo Text"
-                  style={{ height: '38px', objectFit: 'contain' }}
-                  onError={(e) => { e.target.style.display = 'none'; }}
-                />
-              </div>
-              <p className="footer-brand-desc">
-                Calgary's premier shopping destination for high-quality Indian foods, authentic flours, premium grains, spices, pickles, and dry goods.
-              </p>
-            </div>
-
-            <div className="footer-links-group">
-              <div className="footer-links-col">
-                <span className="footer-links-title">Store Hours</span>
-                <span className="footer-link" style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', fontSize: '0.85rem' }}>
-                  <span>Mon - Thu, Sun: 10:30 AM - 9:00 PM</span>
-                  <span>Fri & Sat: 10:30 AM - 10:00 PM</span>
-                </span>
-                <span className="footer-link" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.35rem', fontWeight: 600 }}>
-                  <Calendar size={15} /> Open 7 Days a week
-                </span>
-              </div>
-
-              <div className="footer-links-col">
-                <span className="footer-links-title">Store Contact & Socials</span>
-                <a
-                  href="https://maps.app.goo.gl/CcYCfES5xPNcnS6w7"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="footer-link"
-                  style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-                >
-                  <MapPin size={15} style={{ flexShrink: 0 }} /> <span>Unit 1125, 6520 36 St NE, Calgary</span>
-                </a>
-                <a
-                  href="tel:+14034972777"
-                  className="footer-link"
-                  style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-                >
-                  <Phone size={15} style={{ flexShrink: 0 }} /> <span>+1 (403) 497-2777</span>
-                </a>
-                <a
-                  href="mailto:support@mykiranstore.ca"
-                  className="footer-link"
-                  style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-                >
-                  <Mail size={15} style={{ flexShrink: 0 }} /> <span>support@mykiranstore.ca</span>
-                </a>
-                <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem' }}>
-                  <a
-                    href="https://www.instagram.com/mykiranastore_ca/?hl=en"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="footer-link"
-                    style={{ color: '#db2777', fontWeight: 700 }}
-                  >
-                    Instagram ↗
-                  </a>
-                  <a
-                    href="https://www.facebook.com/mykiranastoreca/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="footer-link"
-                    style={{ color: '#3b82f6', fontWeight: 700 }}
-                  >
-                    Facebook ↗
-                  </a>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="footer-bottom">
-            <div className="footer-bottom-left">
-              <span>© {new Date().getFullYear()} Kiran Store. All rights reserved.</span>
-            </div>
-
-            <div className="footer-credits-wrap">
-              <span className="credits-label">Designed & Developed by</span>
-              <a
-                href="https://magnidigitech.com"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="magni-credits-btn"
-                title="Magni Digitech - Professional Web Design & Digital Solutions"
-              >
-                <img
-                  src="/images/magni-digitech-logo.png"
-                  alt="Magni Digitech"
-                  className="magni-credits-img"
-                />
-              </a>
-            </div>
-
-            <div className="footer-bottom-right">
-              <span>Made with ❤️ for Calgary's Indian Community</span>
-            </div>
-          </div>
-        </div>
-      </footer>
+      {!isTrackPage && <StoreFooter />}
 
       {/* Floating Wishlist / My List Button */}
-      {!isAdminPath && currentPath !== '/mylist' && (
+      {!isAdminPath && !isTrackPage && currentPath !== '/mylist' && (
         <button
           type="button"
-          className="floating-wishlist-btn"
+          className={`floating-wishlist-btn ${currentPath === '/products' ? 'hide-on-products-mobile' : ''}`}
           onClick={() => navigateTo('/mylist')}
           aria-label={`Open shopping list (${shoppingList.length} items)`}
           title="View My Shopping List"
@@ -4245,123 +3898,11 @@ export default function App() {
       )}
 
       {/* Instagram Image Viewer / Lightbox Modal */}
-      {activeFlyerIndex !== null && instagramFeedData.posts && instagramFeedData.posts[activeFlyerIndex] && (() => {
-        const currentFlyer = instagramFeedData.posts[activeFlyerIndex];
-        const totalFlyers = instagramFeedData.posts.length;
-
-        return (
-          <div
-            className="insta-modal-backdrop"
-            onClick={() => setActiveFlyerIndex(null)}
-            role="dialog"
-            aria-modal="true"
-          >
-            <div
-              className="insta-modal-container"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {/* Header Bar */}
-              <div className="insta-modal-header">
-                <div className="insta-modal-badge">
-                  <span className="insta-modal-counter">
-                    Flyer {activeFlyerIndex + 1} of {totalFlyers}
-                  </span>
-                  <span className="insta-modal-tag">Weekly Special</span>
-                </div>
-                <button
-                  className="insta-modal-close"
-                  onClick={() => setActiveFlyerIndex(null)}
-                  title="Close (Esc)"
-                  aria-label="Close flyer viewer"
-                >
-                  <X size={20} />
-                </button>
-              </div>
-
-              {/* Modal Image Area with Navigation Buttons */}
-              <div className="insta-modal-media-wrap">
-                {totalFlyers > 1 && (
-                  <button
-                    className="insta-nav-btn prev"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setActiveFlyerIndex(prev => (prev > 0 ? prev - 1 : totalFlyers - 1));
-                    }}
-                    title="Previous Flyer"
-                    aria-label="Previous flyer"
-                  >
-                    <ChevronLeft size={24} />
-                  </button>
-                )}
-
-                <div className="insta-modal-img-box">
-                  <img
-                    src={currentFlyer.imageUrl}
-                    alt={currentFlyer.caption || "My Kirana Store Flyer"}
-                    className="insta-modal-img"
-                    onError={(e) => {
-                      if (currentFlyer.originalImageUrl && e.currentTarget.src !== currentFlyer.originalImageUrl) {
-                        e.currentTarget.src = currentFlyer.originalImageUrl;
-                      }
-                    }}
-                  />
-                </div>
-
-                {totalFlyers > 1 && (
-                  <button
-                    className="insta-nav-btn next"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setActiveFlyerIndex(prev => (prev < totalFlyers - 1 ? prev + 1 : 0));
-                    }}
-                    title="Next Flyer"
-                    aria-label="Next flyer"
-                  >
-                    <ChevronRight size={24} />
-                  </button>
-                )}
-              </div>
-
-              {/* Modal Footer Info */}
-              <div className="insta-modal-footer">
-                <div className="insta-modal-info">
-                  <p className="insta-modal-caption">
-                    {currentFlyer.caption || "Weekly in-store Indian grocery deals & fresh arrivals"}
-                  </p>
-                  <span className="insta-modal-subtext">
-                    <MapPin size={13} /> Available at 6520 36 St NE, Calgary • (403) 497-2777
-                  </span>
-                </div>
-
-                <div className="insta-modal-actions">
-                  <a
-                    href={`https://wa.me/${STORE_WHATSAPP_NUMBER}?text=${encodeURIComponent(
-                      `Hi My Kirana Store! I would like to inquire/order from this weekly flyer:\n"${currentFlyer.caption || 'Weekly In-Store Deal'}"${currentFlyer.postUrl ? `\n${currentFlyer.postUrl}` : ''}`
-                    )}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn-insta-modal-wa"
-                  >
-                    <span>Order on WhatsApp</span>
-                    <ExternalLink size={13} />
-                  </a>
-                  {currentFlyer.postUrl && (
-                    <a
-                      href={currentFlyer.postUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn-insta-modal-ext"
-                    >
-                      <span>View on Instagram</span>
-                      <ExternalLink size={13} />
-                    </a>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      <InstagramLightboxModal
+        posts={instagramFeedData.posts}
+        activeFlyerIndex={activeFlyerIndex}
+        setActiveFlyerIndex={setActiveFlyerIndex}
+      />
     </div>
   );
 }

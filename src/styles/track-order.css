@@ -1,0 +1,550 @@
+/* --- PUBLIC TRACK ORDER PAGE (/track) --- */
+.track-order-layout {
+  position: relative;
+  z-index: 1;
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 3rem 1.25rem 3rem;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.track-minimal-footer {
+  text-align: center;
+  font-size: 0.82rem;
+  color: #6b7280;
+  margin: 0.5rem 0 0;
+}
+
+.track-minimal-footer a {
+  color: #15803d;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.track-hero-card,
+.track-result-card {
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(209, 250, 229, 0.9);
+  border-radius: var(--radius-lg);
+  padding: 2rem;
+  box-shadow: 0 12px 32px rgba(21, 128, 61, 0.08);
+}
+
+.track-page-title {
+  margin: 0.35rem 0 0.5rem;
+  font-size: 1.85rem;
+  font-weight: 800;
+  color: #111827;
+}
+
+.track-page-subtitle {
+  margin: 0 0 1.25rem;
+  font-size: 0.95rem;
+  color: #4b5563;
+  line-height: 1.55;
+}
+
+.track-search-form {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.track-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 220px;
+  display: flex;
+  align-items: center;
+}
+
+.track-input-wrap svg {
+  position: absolute;
+  left: 0.9rem;
+  color: #6b7280;
+}
+
+.track-input-wrap input {
+  width: 100%;
+  padding: 0.78rem 1rem 0.78rem 2.6rem;
+  border: 1.5px solid #d1d5db;
+  border-radius: var(--radius-md);
+  font-size: 0.96rem;
+  font-weight: 600;
+  outline: none;
+}
+
+.track-input-wrap input:focus {
+  border-color: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.14);
+}
+
+.track-submit-btn {
+  padding: 0.78rem 1.5rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.track-result-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1.35rem;
+}
+
+.track-result-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.track-customer-heading {
+  margin: 0.45rem 0 0.2rem;
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: #111827;
+}
+
+.track-placed-meta {
+  margin: 0;
+  font-size: 0.84rem;
+  color: #6b7280;
+}
+
+.track-eta-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 1rem 1.25rem;
+  border-radius: var(--radius-md);
+  flex-wrap: wrap;
+}
+
+.track-eta-banner.confirmed {
+  background: #f0fdf4;
+  border: 1.5px solid #86efac;
+  color: #14532d;
+}
+
+.track-eta-banner.pending {
+  background: #fffbeb;
+  border: 1.5px solid #fde68a;
+  color: #92400e;
+}
+
+.track-eta-banner > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.track-eta-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.track-eta-value {
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.track-status-pill {
+  margin-left: auto;
+  padding: 0.35rem 0.85rem;
+  border-radius: 9999px;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.track-status-pill.status-pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.track-status-pill.status-packing {
+  background: #ffedd5;
+  color: #9a3412;
+}
+
+.track-status-pill.status-ready,
+.track-status-pill.status-out-for-delivery {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.track-status-pill.status-completed {
+  background: #dcfce7;
+  color: #14532d;
+}
+
+.track-status-pill.status-cancelled {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.track-stepper {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+}
+
+.track-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.45rem;
+  position: relative;
+}
+
+.track-step-dot {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #f3f4f6;
+  border: 2px solid #d1d5db;
+  color: #6b7280;
+  font-size: 0.82rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.track-step.done .track-step-dot {
+  background: #16a34a;
+  border-color: #15803d;
+  color: #ffffff;
+}
+
+.track-step.current .track-step-dot {
+  box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.22);
+}
+
+.track-step-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #6b7280;
+}
+
+.track-step.done .track-step-label {
+  color: #14532d;
+}
+
+.track-cancelled-box {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius-md);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.track-details-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.track-detail-box {
+  background: #f9fafb;
+  border-radius: var(--radius-md);
+  padding: 0.95rem 1.1rem;
+}
+
+.track-zone-info {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #1f2937;
+}
+
+@media (max-width: 640px) {
+  .track-order-layout {
+    padding: 1.5rem 1rem 2.5rem;
+  }
+  .track-search-form {
+    flex-direction: column;
+  }
+  .track-input-wrap {
+    min-width: 0;
+    width: 100%;
+  }
+  .track-submit-btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .track-stepper {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 1rem;
+  }
+  .track-hero-card,
+  .track-result-card {
+    padding: 1.35rem;
+  }
+}
+
+.postal-eligibility-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.35rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.postal-eligibility-badge.eligible {
+  background: #dcfce7;
+  color: #14532d;
+}
+
+.postal-eligibility-badge.ineligible {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.whatsapp-order-error {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  padding: 0.65rem 0.9rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.btn-whatsapp-order {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.9rem 1.25rem;
+  border: none;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, #25D366 0%, #128C7E 100%);
+  color: #ffffff;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(18, 140, 126, 0.25);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn-whatsapp-order:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(18, 140, 126, 0.32);
+}
+
+.btn-insta-modal-wa {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.55rem 1rem;
+  border-radius: var(--radius-sm);
+  background: #16a34a;
+  color: #ffffff;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background 0.15s ease;
+}
+
+.btn-insta-modal-wa:hover {
+  background: #15803d;
+}
+
+@media (max-width: 640px) {
+  .whatsapp-order-fields {
+    grid-template-columns: 1fr;
+  }
+  .whatsapp-fulfillment-toggle {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* --- WHATSAPP CONFIRMATION & ANIMATED THANK YOU --- */
+.whatsapp-confirm-card,
+.whatsapp-success-card {
+  background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%);
+  border: 1.5px solid #86efac;
+  border-radius: var(--radius-lg);
+  padding: 2rem 1.5rem;
+  text-align: center;
+  box-shadow: 0 8px 24px rgba(21, 128, 61, 0.1);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.85rem;
+  animation: waCardPopIn 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.wa-confirm-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #dcfce7;
+  color: #15803d;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wa-confirm-actions,
+.wa-success-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+  width: 100%;
+  margin-top: 0.5rem;
+}
+
+.wa-confirm-actions .btn-whatsapp-order {
+  width: auto;
+  min-width: 240px;
+}
+
+.btn-wa-secondary {
+  padding: 0.75rem 1.25rem;
+  border-radius: var(--radius-md);
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #374151;
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-wa-secondary:hover {
+  background: #f9fafb;
+  border-color: #9ca3af;
+}
+
+.wa-checkmark-circle {
+  width: 72px;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: waPopScale 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+.wa-checkmark-svg {
+  width: 72px;
+  height: 72px;
+}
+
+.wa-checkmark-ring {
+  stroke: #22c55e;
+  stroke-width: 3;
+  stroke-dasharray: 151;
+  stroke-dashoffset: 151;
+  animation: waDrawStroke 0.55s ease-out forwards;
+}
+
+.wa-checkmark-check {
+  stroke: #15803d;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 40;
+  stroke-dashoffset: 40;
+  animation: waDrawStroke 0.4s ease-out 0.3s forwards;
+}
+
+.wa-success-title {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: #14532d;
+}
+
+.wa-success-desc {
+  margin: 0;
+  max-width: 520px;
+  font-size: 0.95rem;
+  line-height: 1.55;
+  color: #374151;
+}
+
+@keyframes waCardPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes waPopScale {
+  0% {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes waDrawStroke {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Responsive shopping list design */
+@media (max-width: 640px) {
+  .mylist-item {
+    grid-template-columns: auto 50px 1fr auto;
+    padding: 1rem;
+    gap: 1rem;
+  }
+  .mylist-qty-selector {
+    grid-column: 3 / 4;
+    justify-self: start;
+    margin-top: 0.25rem;
+  }
+  .btn-remove-item {
+    grid-column: 4 / 5;
+    grid-row: 1 / 3;
+    align-self: center;
+  }
+  .mylist-item-name {
+    font-size: 0.95rem;
+  }
+  .qty-btn {
+    width: 28px;
+    height: 28px;
+  }
+  .qty-value {
+    padding: 0 0.5rem;
+  }
+  .mylist-actions-card {
+    padding: 1rem;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .mylist-share-group, .btn-clear-group {
+    flex-direction: column;
+  }
+}
+
