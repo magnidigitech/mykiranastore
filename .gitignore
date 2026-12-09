@@ -11,6 +11,8 @@ node_modules
 dist
 dist-ssr
 *.local
+Postcode data/
+src/data/calgaryAirdrieAddresses.json
 
 # Editor directories and files
 .vscode/*

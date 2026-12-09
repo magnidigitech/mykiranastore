@@ -4064,6 +4064,154 @@ h6 {
   background: #065f46;
 }
 
+/* Inline Product Card Quantity (- qty +) & Remove from List Controls */
+.card-list-controls {
+  width: 100%;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.card-list-controls.compact {
+  width: auto;
+}
+
+.card-qty-group {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #f0fdf4;
+  border: 1.5px solid #16a34a;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  height: 38px;
+}
+
+.card-qty-btn {
+  width: 32px;
+  height: 100%;
+  padding: 0;
+  line-height: 1;
+  border: none;
+  background: transparent;
+  color: #15803d;
+  font-size: 1.05rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease;
+}
+
+.card-qty-btn:hover:not(:disabled) {
+  background: #dcfce7;
+}
+
+.card-qty-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.card-qty-value {
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: #14532d;
+  min-width: 1.5rem;
+  text-align: center;
+}
+
+.card-remove-btn {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 0.6rem;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+  border-radius: var(--radius-md);
+  font-size: 0.76rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.card-list-controls.compact .card-remove-btn {
+  flex: 0 0 auto;
+  padding: 0 0.85rem;
+}
+
+.card-remove-btn:hover {
+  background: #fee2e2;
+  border-color: #f87171;
+  transform: translateY(-1px);
+}
+
+/* Lightbox Status & Controls Polish */
+.lightbox-status-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+}
+
+.lightbox-stock-status {
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.lightbox-stock-status.in-stock {
+  color: #4ade80;
+}
+
+.lightbox-stock-status.out-of-stock {
+  color: #f87171;
+}
+
+.lightbox-details .card-list-controls.compact {
+  justify-content: center;
+  gap: 0.6rem;
+}
+
+.lightbox-details .card-qty-group {
+  background: rgba(22, 163, 74, 0.18);
+  border-color: rgba(74, 222, 128, 0.55);
+}
+
+.lightbox-details .card-qty-btn {
+  color: #86efac;
+}
+
+.lightbox-details .card-qty-btn:hover:not(:disabled) {
+  background: rgba(74, 222, 128, 0.2);
+}
+
+.lightbox-details .card-qty-value {
+  color: #ffffff;
+}
+
+.lightbox-details .card-remove-btn {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+
+.lightbox-details .card-remove-btn:hover {
+  background: rgba(239, 68, 68, 0.3);
+  border-color: #f87171;
+}
+
 /* Badge list count in sub-nav */
 .badge-list-count {
   position: absolute;
@@ -4081,6 +4229,55 @@ h6 {
   justify-content: center;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
   border: 1.5px solid white;
+}
+
+/* Floating Wishlist / My List Button */
+.floating-wishlist-btn {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 900;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1.15rem;
+  border: none;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, #16a34a 0%, #15803d 100%);
+  color: #ffffff;
+  font-size: 0.92rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(21, 128, 61, 0.35);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.floating-wishlist-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px rgba(21, 128, 61, 0.45);
+}
+
+.floating-wishlist-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 0.4rem;
+  border-radius: 9999px;
+  background: #ffffff;
+  color: #15803d;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+@media (max-width: 640px) {
+  .floating-wishlist-btn {
+    bottom: 16px;
+    right: 16px;
+    padding: 0.65rem 1rem;
+    font-size: 0.85rem;
+  }
 }
 
 /* Toast System */
@@ -4518,6 +4715,515 @@ h6 {
   font-weight: 600;
   width: 100%;
   box-sizing: border-box;
+}
+
+/* --- WHATSAPP ORDERING CARD --- */
+.whatsapp-order-card {
+  background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%);
+  border: 1px solid #bbf7d0;
+  border-radius: var(--radius-lg);
+  padding: 1.5rem;
+  box-shadow: 0 4px 16px rgba(21, 128, 61, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.whatsapp-badge {
+  display: inline-block;
+  background: #dcfce7;
+  color: #15803d;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.25rem 0.65rem;
+  border-radius: 9999px;
+  margin-bottom: 0.4rem;
+}
+
+.whatsapp-order-title {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: #111827;
+}
+
+.whatsapp-order-desc {
+  margin: 0.3rem 0 0;
+  font-size: 0.9rem;
+  color: #4b5563;
+}
+
+.whatsapp-fulfillment-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+}
+
+.fulfillment-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.7rem 1rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid #d1d5db;
+  background: #ffffff;
+  color: #374151;
+  font-weight: 600;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.fulfillment-option.active {
+  border-color: #15803d;
+  background: #dcfce7;
+  color: #14532d;
+}
+
+.whatsapp-order-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.85rem;
+}
+
+.whatsapp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.whatsapp-field-full {
+  grid-column: 1 / -1;
+}
+
+.whatsapp-field label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #374151;
+}
+
+.whatsapp-field input {
+  padding: 0.65rem 0.85rem;
+  border: 1px solid #d1d5db;
+  border-radius: var(--radius-sm);
+  font-size: 0.92rem;
+  background: #ffffff;
+  color: #111827;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.whatsapp-field input:focus {
+  border-color: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.14);
+}
+
+/* Postal Code Autofill Dropdown */
+.postal-autocomplete-wrap {
+  position: relative;
+}
+
+.postal-suggestions-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 50;
+  margin: 0;
+  padding: 0.35rem;
+  list-style: none;
+  background: #ffffff;
+  border: 1px solid #d1d5db;
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.12);
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.postal-suggestion-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 0.65rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.postal-suggestion-item:hover,
+.postal-suggestion-item.highlighted {
+  background: #f0fdf4;
+}
+
+.input-with-clear {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input-with-clear input {
+  width: 100%;
+  padding-right: 2.2rem;
+}
+
+.input-clear-btn {
+  position: absolute;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: #f3f4f6;
+  color: #6b7280;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.input-clear-btn:hover {
+  background: #e5e7eb;
+  color: #111827;
+}
+
+.input-spinner {
+  position: absolute;
+  right: 10px;
+  width: 16px;
+  height: 16px;
+  border: 2px solid #d1d5db;
+  border-top-color: #16a34a;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+.postal-code-pill {
+  flex-shrink: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #15803d;
+  background: #dcfce7;
+  padding: 0.2rem 0.5rem;
+  border-radius: 6px;
+}
+
+.postal-area-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.82rem;
+  color: #374151;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.postal-city-tag {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #6b7280;
+}
+
+.postal-suggestion-hint {
+  padding: 0.6rem 0.75rem;
+  font-size: 0.82rem;
+  color: #4b5563;
+}
+
+.postal-chips-dropdown {
+  padding: 0.65rem;
+}
+
+.postal-chips-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #4b5563;
+  padding: 0 0.2rem 0.5rem;
+  border-bottom: 1px solid #f3f4f6;
+  margin-bottom: 0.5rem;
+}
+
+.postal-chips-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 0.4rem;
+}
+
+.postal-chip-btn {
+  padding: 0.45rem 0.5rem;
+  border: 1px solid #bbf7d0;
+  border-radius: 6px;
+  background: #f0fdf4;
+  color: #15803d;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.84rem;
+  font-weight: 800;
+  text-align: center;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, transform 0.12s ease;
+}
+
+.postal-chip-btn:hover,
+.postal-chip-btn.highlighted {
+  background: #16a34a;
+  border-color: #15803d;
+  color: #ffffff;
+}
+
+.btn-use-location {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  width: 100%;
+  padding: 0.6rem 1rem;
+  border: 1.5px dashed #16a34a;
+  border-radius: var(--radius-md);
+  background: #f0fdf4;
+  color: #15803d;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-use-location:hover:not(:disabled) {
+  background: #dcfce7;
+  border-style: solid;
+}
+
+.btn-use-location:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.postal-eligibility-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.35rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.postal-eligibility-badge.eligible {
+  background: #dcfce7;
+  color: #14532d;
+}
+
+.postal-eligibility-badge.ineligible {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.whatsapp-order-error {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  padding: 0.65rem 0.9rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.btn-whatsapp-order {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.9rem 1.25rem;
+  border: none;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, #25D366 0%, #128C7E 100%);
+  color: #ffffff;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(18, 140, 126, 0.25);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn-whatsapp-order:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(18, 140, 126, 0.32);
+}
+
+.btn-insta-modal-wa {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.55rem 1rem;
+  border-radius: var(--radius-sm);
+  background: #16a34a;
+  color: #ffffff;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background 0.15s ease;
+}
+
+.btn-insta-modal-wa:hover {
+  background: #15803d;
+}
+
+@media (max-width: 640px) {
+  .whatsapp-order-fields {
+    grid-template-columns: 1fr;
+  }
+  .whatsapp-fulfillment-toggle {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* --- WHATSAPP CONFIRMATION & ANIMATED THANK YOU --- */
+.whatsapp-confirm-card,
+.whatsapp-success-card {
+  background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%);
+  border: 1.5px solid #86efac;
+  border-radius: var(--radius-lg);
+  padding: 2rem 1.5rem;
+  text-align: center;
+  box-shadow: 0 8px 24px rgba(21, 128, 61, 0.1);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.85rem;
+  animation: waCardPopIn 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.wa-confirm-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #dcfce7;
+  color: #15803d;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wa-confirm-actions,
+.wa-success-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+  width: 100%;
+  margin-top: 0.5rem;
+}
+
+.wa-confirm-actions .btn-whatsapp-order {
+  width: auto;
+  min-width: 240px;
+}
+
+.btn-wa-secondary {
+  padding: 0.75rem 1.25rem;
+  border-radius: var(--radius-md);
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #374151;
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-wa-secondary:hover {
+  background: #f9fafb;
+  border-color: #9ca3af;
+}
+
+.wa-checkmark-circle {
+  width: 72px;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: waPopScale 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+.wa-checkmark-svg {
+  width: 72px;
+  height: 72px;
+}
+
+.wa-checkmark-ring {
+  stroke: #22c55e;
+  stroke-width: 3;
+  stroke-dasharray: 151;
+  stroke-dashoffset: 151;
+  animation: waDrawStroke 0.55s ease-out forwards;
+}
+
+.wa-checkmark-check {
+  stroke: #15803d;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 40;
+  stroke-dashoffset: 40;
+  animation: waDrawStroke 0.4s ease-out 0.3s forwards;
+}
+
+.wa-success-title {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: #14532d;
+}
+
+.wa-success-desc {
+  margin: 0;
+  max-width: 520px;
+  font-size: 0.95rem;
+  line-height: 1.55;
+  color: #374151;
+}
+
+@keyframes waCardPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes waPopScale {
+  0% {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes waDrawStroke {
+  to {
+    stroke-dashoffset: 0;
+  }
 }
 
 /* Responsive shopping list design */

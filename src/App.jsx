@@ -37,8 +37,20 @@ import {
   ArrowRight,
   ZoomIn
 } from 'lucide-react';
+import deliveryPostalCodes from './data/deliveryPostalCodes.json';
 
 const ITEMS_PER_PAGE = 24;
+const STORE_WHATSAPP_NUMBER = '14034972777';
+
+const DEFAULT_ORDER_DETAILS = {
+  customerName: '',
+  customerPhone: '',
+  fulfillment: 'pickup',
+  postalCode: '',
+  address: '',
+  unit: '',
+  notes: ''
+};
 
 export default function App() {
   // Products and active states
@@ -55,6 +67,108 @@ export default function App() {
       return [];
     }
   });
+
+  const [orderDetails, setOrderDetails] = useState(() => {
+    try {
+      const saved = localStorage.getItem('kiranstore_order_details');
+      return saved ? { ...DEFAULT_ORDER_DETAILS, ...JSON.parse(saved) } : DEFAULT_ORDER_DETAILS;
+    } catch (e) {
+      return DEFAULT_ORDER_DETAILS;
+    }
+  });
+  const [orderFormError, setOrderFormError] = useState(null);
+  const [whatsappOrderStatus, setWhatsappOrderStatus] = useState(null);
+  const [postalDropdownOpen, setPostalDropdownOpen] = useState(false);
+  const [postalActiveIdx, setPostalActiveIdx] = useState(-1);
+  const [addressSuggestions, setAddressSuggestions] = useState([]);
+  const [addressDropdownOpen, setAddressDropdownOpen] = useState(false);
+  const [addressSearching, setAddressSearching] = useState(false);
+  const [addressActiveIdx, setAddressActiveIdx] = useState(-1);
+  const [locatingAddress, setLocatingAddress] = useState(false);
+
+  useEffect(() => {
+    if (orderDetails.fulfillment !== 'delivery') {
+      setAddressSuggestions([]);
+      setAddressSearching(false);
+      return;
+    }
+    const query = (orderDetails.address || '').trim();
+    if (query.length < 2) {
+      setAddressSuggestions([]);
+      setAddressSearching(false);
+      return;
+    }
+    const controller = new AbortController();
+    setAddressSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/addresses/search?q=${encodeURIComponent(query)}`, {
+          signal: controller.signal
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setAddressSuggestions(Array.isArray(data.results) ? data.results : []);
+          setAddressActiveIdx(-1);
+        }
+      } catch (err) {
+        if (err.name !== 'AbortError') {
+          setAddressSuggestions([]);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setAddressSearching(false);
+        }
+      }
+    }, 100);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [orderDetails.address, orderDetails.fulfillment]);
+
+  const normalizedPostalInput = (orderDetails.postalCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+  const postalSuggestions = useMemo(() => {
+    if (!normalizedPostalInput) return [];
+    const results = [];
+    const list = deliveryPostalCodes.codes || [];
+    for (let i = 0; i < list.length; i++) {
+      const [code, city] = list[i];
+      if (code.replace(/\s+/g, '').startsWith(normalizedPostalInput)) {
+        const fsa = code.slice(0, 3);
+        results.push({
+          code,
+          city,
+          area: deliveryPostalCodes.areas[fsa] || city
+        });
+        if (results.length >= 8) break;
+      }
+    }
+    return results;
+  }, [normalizedPostalInput]);
+
+  const matchedPostalInfo = useMemo(() => {
+    if (normalizedPostalInput.length < 3) return null;
+    const fsa = normalizedPostalInput.slice(0, 3);
+    const area = deliveryPostalCodes.areas[fsa];
+    if (!area) {
+      return { eligible: false, fsa };
+    }
+    const formatted = normalizedPostalInput.length === 6
+      ? `${fsa} ${normalizedPostalInput.slice(3)}`
+      : fsa;
+    const exactMatch = normalizedPostalInput.length === 6
+      ? (deliveryPostalCodes.codes || []).find(([c]) => c === formatted)
+      : null;
+    return {
+      eligible: true,
+      fsa,
+      area,
+      city: exactMatch ? exactMatch[1] : null,
+      exact: Boolean(exactMatch)
+    };
+  }, [normalizedPostalInput]);
 
   const [toast, setToast] = useState(null);
   const [cardSwipeId, setCardSwipeId] = useState(null);
@@ -93,8 +207,6 @@ export default function App() {
     followers: "859+ followers",
     posts: []
   });
-  const [syncingInstagram, setSyncingInstagram] = useState(false);
-  const [instagramSyncMsg, setInstagramSyncMsg] = useState(null);
   const [activeFlyerIndex, setActiveFlyerIndex] = useState(null);
 
   // Routing & Authentication states
@@ -301,31 +413,6 @@ export default function App() {
     }
   };
 
-  const handleSyncInstagram = async () => {
-    setSyncingInstagram(true);
-    setInstagramSyncMsg('Syncing latest posts with Instagram...');
-    try {
-      const response = await fetch('/api/instagram/sync', { method: 'POST' });
-      if (response.ok) {
-        const result = await response.json();
-        if (result.data) {
-          setInstagramFeedData(result.data);
-          setInstagramSyncMsg('Successfully synced with @mykiranastore_ca!');
-          setTimeout(() => setInstagramSyncMsg(null), 4000);
-        }
-      } else {
-        setInstagramSyncMsg('Instagram sync busy. Using cached feed.');
-        setTimeout(() => setSyncMessage(null), 4000);
-      }
-    } catch (err) {
-      console.error('Error syncing Instagram:', err);
-      setInstagramSyncMsg('Using cached Instagram feed.');
-      setTimeout(() => setInstagramSyncMsg(null), 4000);
-    } finally {
-      setSyncingInstagram(false);
-    }
-  };
-
   useEffect(() => {
     fetchProducts(true);
     fetchReviews();
@@ -470,7 +557,63 @@ export default function App() {
 
   // --- PWA SHOPPING LIST METHODS & GESTURES ---
 
-  const isItemInList = (id) => shoppingList.some(item => item.id === id);
+  const getListItem = (id) => shoppingList.find(item => item.id === id);
+
+  const renderListControls = (product, { compact = false } = {}) => {
+    const listItem = getListItem(product.id);
+    if (!listItem) {
+      return (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            addProductToList(product);
+          }}
+          className="btn-add-list"
+          style={compact ? { padding: '0.5rem 1rem', fontSize: '0.85rem', width: 'auto' } : { width: '100%', justifyContent: 'center' }}
+        >
+          <Plus size={16} />
+          <span>Add to List</span>
+        </button>
+      );
+    }
+
+    return (
+      <div
+        className={`card-list-controls ${compact ? 'compact' : ''}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="card-qty-group">
+          <button
+            type="button"
+            className="card-qty-btn"
+            onClick={() => updateProductQuantity(product.id, -1)}
+            aria-label={`Decrease quantity of ${product.name}`}
+            disabled={listItem.quantity <= 1}
+          >
+            -
+          </button>
+          <span className="card-qty-value" aria-live="polite">{listItem.quantity}</span>
+          <button
+            type="button"
+            className="card-qty-btn"
+            onClick={() => updateProductQuantity(product.id, 1)}
+            aria-label={`Increase quantity of ${product.name}`}
+          >
+            +
+          </button>
+        </div>
+        <button
+          type="button"
+          className="card-remove-btn"
+          onClick={() => removeProductFromList(product.id)}
+          aria-label={`Remove ${product.name} from list`}
+        >
+          <X size={14} />
+          <span>Remove from List</span>
+        </button>
+      </div>
+    );
+  };
 
   const addProductToList = (product) => {
     const previousList = [...shoppingList];
@@ -585,6 +728,153 @@ export default function App() {
         setToast(null);
       }
     });
+  };
+
+  const updateOrderDetail = (field, value) => {
+    setOrderFormError(null);
+    setOrderDetails(prev => {
+      const next = { ...prev, [field]: value };
+      try {
+        localStorage.setItem('kiranstore_order_details', JSON.stringify(next));
+      } catch (e) { }
+      return next;
+    });
+  };
+
+  const handleUseCurrentLocation = () => {
+    if (!navigator.geolocation) {
+      setOrderFormError('Geolocation is not supported by your browser.');
+      return;
+    }
+    setOrderFormError(null);
+    setLocatingAddress(true);
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        try {
+          const { latitude, longitude } = position.coords;
+          const res = await fetch(`/api/addresses/reverse?lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}`);
+          const data = await res.json();
+          if (res.ok && data.found) {
+            setOrderDetails(prev => {
+              const next = {
+                ...prev,
+                address: data.address || prev.address,
+                postalCode: data.postalCode || prev.postalCode
+              };
+              try {
+                localStorage.setItem('kiranstore_order_details', JSON.stringify(next));
+              } catch (e) { }
+              return next;
+            });
+            setAddressDropdownOpen(false);
+            setPostalDropdownOpen(false);
+            setToast({ message: `Location detected: ${data.address}` });
+          } else {
+            setOrderFormError(data.message || 'Could not match your location to a Calgary or Airdrie delivery address.');
+          }
+        } catch (err) {
+          setOrderFormError('Unable to look up your address right now. Please enter it manually.');
+        } finally {
+          setLocatingAddress(false);
+        }
+      },
+      (err) => {
+        setLocatingAddress(false);
+        if (err.code === 1) {
+          setOrderFormError('Location permission denied. Please allow location access or enter your address manually.');
+        } else {
+          setOrderFormError('Could not get your current location. Please enter your address manually.');
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  };
+
+  const handleSendWhatsAppOrder = (e) => {
+    e.preventDefault();
+    if (shoppingList.length === 0) return;
+
+    const name = orderDetails.customerName.trim();
+    const phone = orderDetails.customerPhone.trim();
+    const postalCode = (orderDetails.postalCode || '').trim().toUpperCase();
+    const address = orderDetails.address.trim();
+    const notes = orderDetails.notes.trim();
+
+    if (!name) {
+      setOrderFormError('Please enter your name so we can prepare your order.');
+      return;
+    }
+    if (!phone) {
+      setOrderFormError('Please enter your phone number so our team can confirm.');
+      return;
+    }
+    if (orderDetails.fulfillment === 'delivery') {
+      if (normalizedPostalInput.length < 6) {
+        setOrderFormError('Please enter a valid 6-character delivery postal code (e.g. T3J 2L3).');
+        return;
+      }
+      if (!matchedPostalInfo?.eligible) {
+        setOrderFormError('Sorry, this postal code is outside our Calgary NE / Downtown / Airdrie delivery areas.');
+        return;
+      }
+      if (!address) {
+        setOrderFormError('Please enter your street address for delivery.');
+        return;
+      }
+    }
+
+    const formattedPostal = normalizedPostalInput.length === 6
+      ? `${normalizedPostalInput.slice(0, 3)} ${normalizedPostalInput.slice(3)}`
+      : postalCode;
+
+    const unitText = (orderDetails.unit || '').trim();
+    const fullDeliveryAddress = unitText
+      ? `${/^(unit|apt|suite|ste|#)/i.test(unitText) ? unitText : `Unit ${unitText}`}, ${address}`
+      : address;
+
+    const orderRef = `#MKS-${String(Date.now()).slice(-4)}`;
+    const itemsText = shoppingList
+      .map((item, idx) => {
+        const stockNote = item.inStock === false ? ' [Check Availability]' : '';
+        return `${idx + 1}. ${item.quantity}x ${item.name} (${item.brand})${stockNote}`;
+      })
+      .join('\n');
+
+    const fulfillmentLine = orderDetails.fulfillment === 'delivery'
+      ? `Delivery: ${fullDeliveryAddress}\nPostal Code: ${formattedPostal} (${matchedPostalInfo?.area || 'Eligible Area'})`
+      : 'In-Store Pickup (6520 36 St NE, Unit 1125)';
+
+    const lines = [
+      `*New Order - My Kirana Store*`,
+      `Order Ref: ${orderRef}`,
+      `Name: ${name}`,
+      `Phone: ${phone}`,
+      fulfillmentLine,
+      ``,
+      `*Items (${shoppingList.length}):*`,
+      itemsText
+    ];
+
+    if (notes) {
+      lines.push('', `Notes: ${notes}`);
+    }
+
+    const whatsappUrl = `https://wa.me/${STORE_WHATSAPP_NUMBER}?text=${encodeURIComponent(lines.join('\n'))}`;
+    window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+    setWhatsappOrderStatus({
+      stage: 'confirm',
+      orderRef,
+      itemCount: shoppingList.length,
+      fulfillment: orderDetails.fulfillment,
+      customerName: name
+    });
+    setToast({ message: `Opening WhatsApp for order ${orderRef}...` });
+  };
+
+  const handleConfirmWhatsAppSent = () => {
+    setShoppingList([]);
+    localStorage.setItem('kiranstore_shopping_list', JSON.stringify([]));
+    setWhatsappOrderStatus(prev => prev ? { ...prev, stage: 'completed' } : { stage: 'completed' });
   };
 
   // Card Touch Swipe Gestures for Mobile Add to List
@@ -1540,23 +1830,7 @@ export default function App() {
                     <span>Follow @mykiranastore_ca</span>
                     <ExternalLink size={14} />
                   </a>
-
-                  <button
-                    onClick={handleSyncInstagram}
-                    disabled={syncingInstagram}
-                    className="btn-sync-instagram"
-                    title="Sync latest posts from Instagram"
-                  >
-                    <RefreshCw size={14} className={syncingInstagram ? "spin-sync-icon" : ""} />
-                    <span>{syncingInstagram ? "Syncing..." : "Sync Instagram"}</span>
-                  </button>
                 </div>
-
-                {instagramSyncMsg && (
-                  <div className="instagram-sync-alert">
-                    {instagramSyncMsg}
-                  </div>
-                )}
               </div>
 
               <div className="instagram-grid">
@@ -1763,9 +2037,9 @@ export default function App() {
                   <MapPin size={16} />
                   <span>Northeast Calgary • 6520 36 St NE Unit 1125</span>
                 </div>
-                
+
                 <h2 className="promo-title">Visit Us In-Store Today</h2>
-                
+
                 <p className="promo-desc">
                   Experience a clean, organized, and friendly shopping environment. Check out our physical storefront in Calgary NE for fresh arrivals, weekly in-store specials, and daily savings on all your Indian grocery essentials!
                 </p>
@@ -1788,8 +2062,8 @@ export default function App() {
                 </div>
 
                 <div className="promo-actions">
-                  <button 
-                    className="promo-primary-btn" 
+                  <button
+                    className="promo-primary-btn"
                     onClick={() => navigateTo('/location')}
                   >
                     <MapPin size={18} />
@@ -1797,8 +2071,8 @@ export default function App() {
                     <ArrowRight size={18} />
                   </button>
 
-                  <button 
-                    className="promo-secondary-btn" 
+                  <button
+                    className="promo-secondary-btn"
                     onClick={() => navigateTo('/offers')}
                   >
                     <Sparkles size={18} />
@@ -2024,7 +2298,6 @@ export default function App() {
                   <>
                     <div className="product-grid">
                       {paginatedProducts.map(product => {
-                        const isAdded = isItemInList(product.id);
                         return (
                           <div className="product-card-container" key={product.id}>
                             {/* Swipe background behind card */}
@@ -2082,21 +2355,7 @@ export default function App() {
                                   alignItems: 'center',
                                   width: '100%'
                                 }}>
-                                  <button
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      if (isAdded) {
-                                        removeProductFromList(product.id);
-                                      } else {
-                                        addProductToList(product);
-                                      }
-                                    }}
-                                    className={`btn-add-list ${isAdded ? 'added' : ''}`}
-                                    style={{ width: '100%', justifyContent: 'center' }}
-                                  >
-                                    {isAdded ? <Check size={16} /> : <Plus size={16} />}
-                                    <span>{isAdded ? 'Added' : 'Add to List'}</span>
-                                  </button>
+                                  {renderListControls(product)}
                                 </div>
                               </div>
                             </article>
@@ -2275,29 +2534,11 @@ export default function App() {
                       {activeLightboxProduct.brand} | {activeLightboxProduct.categories.join(', ')}
                     </span>
                     <h2 className="lightbox-title">{activeLightboxProduct.name}</h2>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.75rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-                      <span style={{
-                        fontSize: '0.875rem',
-                        fontWeight: '700',
-                        color: activeLightboxProduct.inStock ? 'hsl(var(--color-success))' : '#ef4444'
-                      }}>
+                    <div className="lightbox-status-row">
+                      <span className={`lightbox-stock-status ${activeLightboxProduct.inStock ? 'in-stock' : 'out-of-stock'}`}>
                         {activeLightboxProduct.inStock ? '● Available In-Store' : '● Temporarily Out of Stock'}
                       </span>
-                      <button
-                        onClick={() => {
-                          const isAdded = isItemInList(activeLightboxProduct.id);
-                          if (isAdded) {
-                            removeProductFromList(activeLightboxProduct.id);
-                          } else {
-                            addProductToList(activeLightboxProduct);
-                          }
-                        }}
-                        className={`btn-add-list ${isItemInList(activeLightboxProduct.id) ? 'added' : ''}`}
-                        style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}
-                      >
-                        {isItemInList(activeLightboxProduct.id) ? <Check size={16} /> : <Plus size={16} />}
-                        <span>{isItemInList(activeLightboxProduct.id) ? 'Added to List' : 'Add to List'}</span>
-                      </button>
+                      {renderListControls(activeLightboxProduct, { compact: true })}
                     </div>
                   </div>
                 </div>
@@ -2340,8 +2581,349 @@ export default function App() {
               </p>
             </div>
 
-            {shoppingList.length > 0 ? (
+            {whatsappOrderStatus?.stage === 'completed' ? (
+              <div className="whatsapp-success-card" role="status" aria-live="polite">
+                <div className="wa-checkmark-circle">
+                  <svg className="wa-checkmark-svg" viewBox="0 0 52 52" aria-hidden="true">
+                    <circle className="wa-checkmark-ring" cx="26" cy="26" r="24" fill="none" />
+                    <path className="wa-checkmark-check" fill="none" d="M14 27l7.5 7.5L38 18" />
+                  </svg>
+                </div>
+                <span className="whatsapp-badge">Order Confirmed {whatsappOrderStatus.orderRef || ''}</span>
+                <h2 className="wa-success-title">Thank you! We received your message</h2>
+                <p className="wa-success-desc">
+                  Thanks{whatsappOrderStatus.customerName ? `, ${whatsappOrderStatus.customerName}` : ''}! Your {whatsappOrderStatus.fulfillment === 'delivery' ? 'delivery' : 'in-store pickup'} order ({whatsappOrderStatus.itemCount || 0} {whatsappOrderStatus.itemCount === 1 ? 'item' : 'items'}) has been sent to our Calgary store team and your shopping list is now cleared.
+                </p>
+                <div className="wa-success-actions">
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => {
+                      setWhatsappOrderStatus(null);
+                      navigateTo('/products');
+                    }}
+                    style={{ padding: '0.75rem 1.75rem', fontSize: '0.95rem' }}
+                  >
+                    Browse More Products
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-wa-secondary"
+                    onClick={() => setWhatsappOrderStatus(null)}
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            ) : shoppingList.length > 0 ? (
               <>
+                {/* WhatsApp Order Card */}
+                {whatsappOrderStatus?.stage === 'confirm' ? (
+                  <div className="whatsapp-confirm-card">
+                    <div className="wa-confirm-icon">
+                      <Check size={24} />
+                    </div>
+                    <h2 className="whatsapp-order-title">Did you send the message in WhatsApp?</h2>
+                    <p className="whatsapp-order-desc">
+                      Once you tap Send in WhatsApp for order <strong>{whatsappOrderStatus.orderRef}</strong>, confirm below to clear your list.
+                    </p>
+                    <div className="wa-confirm-actions">
+                      <button
+                        type="button"
+                        className="btn-whatsapp-order"
+                        onClick={handleConfirmWhatsAppSent}
+                      >
+                        <Check size={18} />
+                        <span>Yes, Message Sent (Clear List)</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-wa-secondary"
+                        onClick={() => setWhatsappOrderStatus(null)}
+                      >
+                        Not Yet / Edit Order
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <form className="whatsapp-order-card" onSubmit={handleSendWhatsAppOrder}>
+                    <div className="whatsapp-order-header">
+                      <div className="whatsapp-order-title-group">
+                        <span className="whatsapp-badge">Direct Store Order</span>
+                        <h2 className="whatsapp-order-title">Order via WhatsApp</h2>
+                        <p className="whatsapp-order-desc">
+                          Send your {shoppingList.length} {shoppingList.length === 1 ? 'item' : 'items'} straight to our Calgary store team. Pay on pickup or delivery.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="whatsapp-fulfillment-toggle" role="group" aria-label="Fulfillment method">
+                      <button
+                        type="button"
+                        className={`fulfillment-option ${orderDetails.fulfillment === 'pickup' ? 'active' : ''}`}
+                        onClick={() => updateOrderDetail('fulfillment', 'pickup')}
+                      >
+                        <ShoppingBag size={16} />
+                        <span>In-Store Pickup</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`fulfillment-option ${orderDetails.fulfillment === 'delivery' ? 'active' : ''}`}
+                        onClick={() => updateOrderDetail('fulfillment', 'delivery')}
+                      >
+                        <Truck size={16} />
+                        <span>Local Delivery</span>
+                      </button>
+                    </div>
+
+                    <div className="whatsapp-order-fields">
+                      <div className="whatsapp-field">
+                        <label htmlFor="wa-customer-name">Your Name *</label>
+                        <input
+                          id="wa-customer-name"
+                          type="text"
+                          placeholder="e.g. Ravi Kumar"
+                          value={orderDetails.customerName}
+                          onChange={(e) => updateOrderDetail('customerName', e.target.value)}
+                        />
+                      </div>
+                      <div className="whatsapp-field">
+                        <label htmlFor="wa-customer-phone">Phone Number *</label>
+                        <input
+                          id="wa-customer-phone"
+                          type="tel"
+                          placeholder="e.g. (403) 555-0192"
+                          value={orderDetails.customerPhone}
+                          onChange={(e) => updateOrderDetail('customerPhone', e.target.value)}
+                        />
+                      </div>
+                      {orderDetails.fulfillment === 'delivery' && (
+                        <>
+                          <div className="whatsapp-field whatsapp-field-full">
+                            <button
+                              type="button"
+                              className="btn-use-location"
+                              onClick={handleUseCurrentLocation}
+                              disabled={locatingAddress}
+                            >
+                              <MapPin size={16} />
+                              <span>{locatingAddress ? 'Detecting your location...' : 'Use My Current Location'}</span>
+                            </button>
+                          </div>
+                          <div className="whatsapp-field postal-autocomplete-wrap">
+                            <label htmlFor="wa-customer-address">Street Address * (Calgary / Airdrie)</label>
+                            <div className="input-with-clear">
+                              <input
+                                id="wa-customer-address"
+                                type="text"
+                                autoComplete="street-address"
+                                placeholder="e.g. 6520 36 St NE"
+                                value={orderDetails.address}
+                                onFocus={() => setAddressDropdownOpen(true)}
+                                onBlur={() => setTimeout(() => setAddressDropdownOpen(false), 150)}
+                                onKeyDown={(e) => {
+                                  if (!addressDropdownOpen || addressSuggestions.length === 0) return;
+                                  if (e.key === 'ArrowDown') {
+                                    e.preventDefault();
+                                    setAddressActiveIdx(prev => (prev + 1) % addressSuggestions.length);
+                                  } else if (e.key === 'ArrowUp') {
+                                    e.preventDefault();
+                                    setAddressActiveIdx(prev => (prev <= 0 ? addressSuggestions.length - 1 : prev - 1));
+                                  } else if (e.key === 'Enter' && addressActiveIdx >= 0) {
+                                    e.preventDefault();
+                                    updateOrderDetail('address', addressSuggestions[addressActiveIdx]);
+                                    setAddressDropdownOpen(false);
+                                    setAddressActiveIdx(-1);
+                                  } else if (e.key === 'Escape') {
+                                    setAddressDropdownOpen(false);
+                                  }
+                                }}
+                                onChange={(e) => {
+                                  updateOrderDetail('address', e.target.value);
+                                  setAddressDropdownOpen(true);
+                                }}
+                              />
+                              {addressSearching && <span className="input-spinner" aria-hidden="true" />}
+                              {!addressSearching && orderDetails.address && (
+                                <button
+                                  type="button"
+                                  className="input-clear-btn"
+                                  aria-label="Clear street address"
+                                  onClick={() => {
+                                    updateOrderDetail('address', '');
+                                    setAddressSuggestions([]);
+                                  }}
+                                >
+                                  <X size={14} />
+                                </button>
+                              )}
+                            </div>
+                            {addressDropdownOpen && (addressSuggestions.length > 0 || (addressSearching && (orderDetails.address || '').trim().length >= 2)) && (
+                              <ul className="postal-suggestions-list" role="listbox" aria-label="Matching street addresses">
+                                {addressSuggestions.length > 0 ? (
+                                  addressSuggestions.map((addr, idx) => (
+                                    <li key={addr}>
+                                      <button
+                                        type="button"
+                                        className={`postal-suggestion-item ${idx === addressActiveIdx ? 'highlighted' : ''}`}
+                                        onMouseEnter={() => setAddressActiveIdx(idx)}
+                                        onMouseDown={(e) => {
+                                          e.preventDefault();
+                                          updateOrderDetail('address', addr);
+                                          setAddressDropdownOpen(false);
+                                          setAddressActiveIdx(-1);
+                                        }}
+                                      >
+                                        <MapPin size={14} style={{ color: '#15803d', flexShrink: 0 }} />
+                                        <span className="postal-area-text">{addr}</span>
+                                      </button>
+                                    </li>
+                                  ))
+                                ) : (
+                                  <li className="postal-suggestion-hint">Searching Calgary &amp; Airdrie addresses...</li>
+                                )}
+                              </ul>
+                            )}
+                          </div>
+
+                          <div className="whatsapp-field">
+                            <label htmlFor="wa-customer-unit">Unit / Apt / Suite (Optional)</label>
+                            <input
+                              id="wa-customer-unit"
+                              type="text"
+                              autoComplete="address-line2"
+                              placeholder="e.g. Unit 1125, Apt 4B, Basement"
+                              value={orderDetails.unit || ''}
+                              onChange={(e) => updateOrderDetail('unit', e.target.value)}
+                            />
+                          </div>
+
+                          <div className="whatsapp-field whatsapp-field-full postal-autocomplete-wrap">
+                            <label htmlFor="wa-postal-code">Delivery Postal Code * (Calgary NE, Downtown &amp; Airdrie)</label>
+                            <div className="input-with-clear">
+                              <input
+                                id="wa-postal-code"
+                                type="text"
+                                autoComplete="postal-code"
+                                maxLength={7}
+                                placeholder="e.g. T3J 2L3"
+                                value={orderDetails.postalCode || ''}
+                                onFocus={() => setPostalDropdownOpen(true)}
+                                onBlur={() => setTimeout(() => setPostalDropdownOpen(false), 150)}
+                                onKeyDown={(e) => {
+                                  if (!postalDropdownOpen || postalSuggestions.length === 0) return;
+                                  if (e.key === 'ArrowDown') {
+                                    e.preventDefault();
+                                    setPostalActiveIdx(prev => (prev + 1) % postalSuggestions.length);
+                                  } else if (e.key === 'ArrowUp') {
+                                    e.preventDefault();
+                                    setPostalActiveIdx(prev => (prev <= 0 ? postalSuggestions.length - 1 : prev - 1));
+                                  } else if (e.key === 'Enter' && postalActiveIdx >= 0) {
+                                    e.preventDefault();
+                                    updateOrderDetail('postalCode', postalSuggestions[postalActiveIdx].code);
+                                    setPostalDropdownOpen(false);
+                                    setPostalActiveIdx(-1);
+                                  } else if (e.key === 'Escape') {
+                                    setPostalDropdownOpen(false);
+                                  }
+                                }}
+                                onChange={(e) => {
+                                  const raw = e.target.value.toUpperCase().replace(/[^A-Z0-9\s]/g, '');
+                                  const compact = raw.replace(/\s+/g, '').slice(0, 6);
+                                  const formatted = compact.length > 3 ? `${compact.slice(0, 3)} ${compact.slice(3)}` : compact;
+                                  updateOrderDetail('postalCode', formatted);
+                                  setPostalDropdownOpen(true);
+                                  setPostalActiveIdx(-1);
+                                }}
+                              />
+                              {orderDetails.postalCode && (
+                                <button
+                                  type="button"
+                                  className="input-clear-btn"
+                                  aria-label="Clear postal code"
+                                  onClick={() => {
+                                    updateOrderDetail('postalCode', '');
+                                    setPostalActiveIdx(-1);
+                                  }}
+                                >
+                                  <X size={14} />
+                                </button>
+                              )}
+                            </div>
+                            {postalDropdownOpen && postalSuggestions.length > 0 && normalizedPostalInput.length < 6 && (
+                              <div className="postal-suggestions-list postal-chips-dropdown" role="listbox" aria-label="Matching postal codes">
+                                <div className="postal-chips-header">
+                                  <span>{postalSuggestions[0].city}</span>
+                                  <span>•</span>
+                                  <span>{postalSuggestions[0].area}</span>
+                                </div>
+                                <div className="postal-chips-grid">
+                                  {postalSuggestions.map((item, idx) => (
+                                    <button
+                                      key={item.code}
+                                      type="button"
+                                      className={`postal-chip-btn ${idx === postalActiveIdx ? 'highlighted' : ''}`}
+                                      onMouseEnter={() => setPostalActiveIdx(idx)}
+                                      onMouseDown={(e) => {
+                                        e.preventDefault();
+                                        updateOrderDetail('postalCode', item.code);
+                                        setPostalDropdownOpen(false);
+                                        setPostalActiveIdx(-1);
+                                      }}
+                                    >
+                                      {item.code}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                            {matchedPostalInfo && (
+                              <div className={`postal-eligibility-badge ${matchedPostalInfo.eligible ? 'eligible' : 'ineligible'}`}>
+                                {matchedPostalInfo.eligible ? (
+                                  <>
+                                    <Check size={14} />
+                                    <span>
+                                      Delivery Available: <strong>{matchedPostalInfo.area}</strong>
+                                      {matchedPostalInfo.city ? ` (${matchedPostalInfo.city})` : ''}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <span>
+                                    Postal code prefix <strong>{matchedPostalInfo.fsa}</strong> is outside our Calgary NE / Downtown / Airdrie delivery zones.
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </>
+                      )}
+                      <div className="whatsapp-field whatsapp-field-full">
+                        <label htmlFor="wa-order-notes">Notes / Substitutions (Optional)</label>
+                        <input
+                          id="wa-order-notes"
+                          type="text"
+                          placeholder="e.g. Call when ready, ripe mangoes preferred"
+                          value={orderDetails.notes}
+                          onChange={(e) => updateOrderDetail('notes', e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    {orderFormError && (
+                      <div className="whatsapp-order-error" role="alert">
+                        {orderFormError}
+                      </div>
+                    )}
+
+                    <button type="submit" className="btn-whatsapp-order">
+                      <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+                        <path d="M12.031 2c-5.516 0-9.969 4.453-9.969 9.969 0 1.766.469 3.484 1.344 5l-1.406 5.156 5.281-1.375c1.469.797 3.109 1.219 4.75 1.219 5.516 0 9.969-4.453 9.969-9.969S17.547 2 12.031 2zm5.813 14.125c-.25.703-1.438 1.344-2 1.422-.516.078-1.172.109-1.891-.125-.438-.141-1-.328-1.719-.641-3.031-1.313-5-4.375-5.156-4.578-.156-.203-1.234-1.641-1.234-3.125 0-1.484.781-2.219 1.063-2.516.281-.297.609-.375.813-.375.203 0 .406.016.578.016.188 0 .438-.078.688.531.25.609.859 2.094.938 2.25.078.156.125.344.031.547-.094.203-.141.328-.281.5-.141.172-.297.375-.422.5-.141.141-.281.297-.125.578.156.281.703 1.156 1.516 1.875 1.047.938 1.922 1.234 2.203 1.375.281.141.438.125.609-.063.172-.188.703-.813.891-1.094.188-.281.375-.234.625-.141.25.094 1.609.766 1.891.906.281.141.469.203.531.328.063.125.063.703-.188 1.406z" />
+                      </svg>
+                      <span>Send Order via WhatsApp</span>
+                    </button>
+                  </form>
+                )}
+
                 {/* Share & Clear Action Card */}
                 <div className="mylist-actions-card">
                   <div className="mylist-share-group">
@@ -3624,6 +4206,21 @@ export default function App() {
         </div>
       </footer>
 
+      {/* Floating Wishlist / My List Button */}
+      {!isAdminPath && currentPath !== '/mylist' && (
+        <button
+          type="button"
+          className="floating-wishlist-btn"
+          onClick={() => navigateTo('/mylist')}
+          aria-label={`Open shopping list (${shoppingList.length} items)`}
+          title="View My Shopping List"
+        >
+          <ClipboardList size={20} />
+          <span className="floating-wishlist-label">My List</span>
+          <span className="floating-wishlist-count">{shoppingList.length}</span>
+        </button>
+      )}
+
       {/* Toast Notification */}
       {toast && (
         <div className="toast-notification">
@@ -3737,6 +4334,17 @@ export default function App() {
                 </div>
 
                 <div className="insta-modal-actions">
+                  <a
+                    href={`https://wa.me/${STORE_WHATSAPP_NUMBER}?text=${encodeURIComponent(
+                      `Hi My Kirana Store! I would like to inquire/order from this weekly flyer:\n"${currentFlyer.caption || 'Weekly In-Store Deal'}"${currentFlyer.postUrl ? `\n${currentFlyer.postUrl}` : ''}`
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-insta-modal-wa"
+                  >
+                    <span>Order on WhatsApp</span>
+                    <ExternalLink size={13} />
+                  </a>
                   {currentFlyer.postUrl && (
                     <a
                       href={currentFlyer.postUrl}
