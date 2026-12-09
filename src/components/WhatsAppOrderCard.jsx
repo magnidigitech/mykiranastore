@@ -5,12 +5,10 @@ export default function WhatsAppOrderCard({
   shoppingListCount,
   orderDetails,
   orderFormError,
-  whatsappOrderStatus,
-  setWhatsappOrderStatus,
+  orderSubmitting,
   onUpdateOrderDetail,
   onAddressInputChange,
   onSendOrder,
-  onConfirmSent,
   onUseCurrentLocation,
   locatingAddress,
   addressSuggestions,
@@ -28,43 +26,12 @@ export default function WhatsAppOrderCard({
   normalizedPostalInput,
   matchedPostalInfo
 }) {
-  if (whatsappOrderStatus?.stage === 'confirm') {
-    return (
-      <div className="whatsapp-confirm-card">
-        <div className="wa-confirm-icon">
-          <Check size={24} />
-        </div>
-        <h2 className="whatsapp-order-title">Did you send the message in WhatsApp?</h2>
-        <p className="whatsapp-order-desc">
-          Once you tap Send in WhatsApp for order <strong>{whatsappOrderStatus.orderRef}</strong>, confirm below to clear your list.
-        </p>
-        <div className="wa-confirm-actions">
-          <button
-            type="button"
-            className="btn-whatsapp-order"
-            onClick={onConfirmSent}
-          >
-            <Check size={18} />
-            <span>Yes, Message Sent (Clear List)</span>
-          </button>
-          <button
-            type="button"
-            className="btn-wa-secondary"
-            onClick={() => setWhatsappOrderStatus(null)}
-          >
-            Not Yet / Edit Order
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <form className="whatsapp-order-card" onSubmit={(e) => e.preventDefault()}>
       <div className="whatsapp-order-header">
         <div className="whatsapp-order-title-group">
           <span className="whatsapp-badge">Direct Store Order</span>
-          <h2 className="whatsapp-order-title">Order via WhatsApp</h2>
+          <h2 className="whatsapp-order-title">Place Your Order</h2>
           <p className="whatsapp-order-desc">
             Send your {shoppingListCount} {shoppingListCount === 1 ? 'item' : 'items'} straight to our Calgary store team. Pay on pickup or delivery.
           </p>
@@ -326,11 +293,9 @@ export default function WhatsAppOrderCard({
         </div>
       )}
 
-      <button type="button" className="btn-whatsapp-order" onClick={onSendOrder}>
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
-          <path d="M12.031 2c-5.516 0-9.969 4.453-9.969 9.969 0 1.766.469 3.484 1.344 5l-1.406 5.156 5.281-1.375c1.469.797 3.109 1.219 4.75 1.219 5.516 0 9.969-4.453 9.969-9.969S17.547 2 12.031 2zm5.813 14.125c-.25.703-1.438 1.344-2 1.422-.516.078-1.172.109-1.891-.125-.438-.141-1-.328-1.719-.641-3.031-1.313-5-4.375-5.156-4.578-.156-.203-1.234-1.641-1.234-3.125 0-1.484.781-2.219 1.063-2.516.281-.297.609-.375.813-.375.203 0 .406.016.578.016.188 0 .438-.078.688.531.25.609.859 2.094.938 2.25.078.156.125.344.031.547-.094.203-.141.328-.281.5-.141.172-.297.375-.422.5-.141.141-.281.297-.125.578.156.281.703 1.156 1.516 1.875 1.047.938 1.922 1.234 2.203 1.375.281.141.438.125.609-.063.172-.188.703-.813.891-1.094.188-.281.375-.234.625-.141.25.094 1.609.766 1.891.906.281.141.469.203.531.328.063.125.063.703-.188 1.406z" />
-        </svg>
-        <span>Send Order via WhatsApp</span>
+      <button type="button" className="btn-whatsapp-order" onClick={onSendOrder} disabled={orderSubmitting}>
+        <Check size={18} />
+        <span>{orderSubmitting ? 'Sending Order...' : 'Send Order'}</span>
       </button>
     </form>
   );

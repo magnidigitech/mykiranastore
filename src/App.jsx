@@ -74,6 +74,7 @@ export default function App() {
     }
   });
   const [orderFormError, setOrderFormError] = useState(null);
+  const [orderSubmitting, setOrderSubmitting] = useState(false);
   const [whatsappOrderStatus, setWhatsappOrderStatus] = useState(null);
   const [postalDropdownOpen, setPostalDropdownOpen] = useState(false);
   const [postalActiveIdx, setPostalActiveIdx] = useState(-1);
@@ -1022,9 +1023,9 @@ export default function App() {
     );
   };
 
-  const handleSendWhatsAppOrder = (e) => {
+  const handleSendWhatsAppOrder = async (e) => {
     e.preventDefault();
-    if (shoppingList.length === 0) return;
+    if (shoppingList.length === 0 || orderSubmitting) return;
 
     const name = orderDetails.customerName.trim();
     const phone = orderDetails.customerPhone.trim();
@@ -1065,7 +1066,8 @@ export default function App() {
       : address;
 
     const orderRef = `#MKS-${String(Date.now()).slice(-4)}`;
-    const itemsText = shoppingList
+    const itemsSnapshot = [...shoppingList];
+    const itemsText = itemsSnapshot
       .map((item, idx) => {
         const stockNote = item.inStock === false ? ' [Check Availability]' : '';
         return `${idx + 1}. ${item.quantity}x ${item.name} (${item.brand})${stockNote}`;
@@ -1086,7 +1088,7 @@ export default function App() {
       `Phone: ${phone}`,
       fulfillmentLine,
       ``,
-      `*Items (${shoppingList.length}):*`,
+      `*Items (${itemsSnapshot.length}):*`,
       itemsText
     ];
 
@@ -1095,40 +1097,50 @@ export default function App() {
     }
 
     const whatsappUrl = `https://wa.me/${STORE_WHATSAPP_NUMBER}?text=${encodeURIComponent(lines.join('\n'))}`;
-    window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
 
-    fetch('/api/orders', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    setOrderSubmitting(true);
+    setOrderFormError(null);
+    try {
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderRef,
+          customerName: name,
+          customerPhone: phone,
+          fulfillment: orderDetails.fulfillment,
+          address: orderDetails.fulfillment === 'delivery' ? address : '',
+          unit: orderDetails.fulfillment === 'delivery' ? unitText : '',
+          postalCode: orderDetails.fulfillment === 'delivery' ? formattedPostal : '',
+          deliveryArea: orderDetails.fulfillment === 'delivery' ? (matchedPostalInfo?.area || '') : '',
+          googleMapsLink: orderDetails.fulfillment === 'delivery' ? googleMapsLink : '',
+          notes,
+          items: itemsSnapshot
+        })
+      });
+
+      if (!res.ok) {
+        throw new Error('Failed to save order');
+      }
+
+      setShoppingList([]);
+      localStorage.setItem('kiranstore_shopping_list', JSON.stringify([]));
+      setWhatsappOrderStatus({
+        stage: 'completed',
+        showPopup: true,
         orderRef,
-        customerName: name,
-        customerPhone: phone,
+        whatsappUrl,
+        itemCount: itemsSnapshot.length,
         fulfillment: orderDetails.fulfillment,
-        address: orderDetails.fulfillment === 'delivery' ? address : '',
-        unit: orderDetails.fulfillment === 'delivery' ? unitText : '',
-        postalCode: orderDetails.fulfillment === 'delivery' ? formattedPostal : '',
-        deliveryArea: orderDetails.fulfillment === 'delivery' ? (matchedPostalInfo?.area || '') : '',
-        googleMapsLink: orderDetails.fulfillment === 'delivery' ? googleMapsLink : '',
-        notes,
-        items: shoppingList
-      })
-    }).catch(err => console.error('Order log failed:', err));
-
-    setWhatsappOrderStatus({
-      stage: 'confirm',
-      orderRef,
-      itemCount: shoppingList.length,
-      fulfillment: orderDetails.fulfillment,
-      customerName: name
-    });
-    setToast({ message: `Opening WhatsApp for order ${orderRef}...` });
-  };
-
-  const handleConfirmWhatsAppSent = () => {
-    setShoppingList([]);
-    localStorage.setItem('kiranstore_shopping_list', JSON.stringify([]));
-    setWhatsappOrderStatus(prev => prev ? { ...prev, stage: 'completed' } : { stage: 'completed' });
+        customerName: name
+      });
+      setToast({ message: `Order ${orderRef} saved! Send WhatsApp to notify the store.` });
+    } catch (err) {
+      console.error('Order submit failed:', err);
+      setOrderFormError('Could not save your order right now. Please try again.');
+    } finally {
+      setOrderSubmitting(false);
+    }
   };
 
   // Card Touch Swipe Gestures for Mobile Add to List
@@ -2772,12 +2784,10 @@ export default function App() {
                   shoppingListCount={shoppingList.length}
                   orderDetails={orderDetails}
                   orderFormError={orderFormError}
-                  whatsappOrderStatus={whatsappOrderStatus}
-                  setWhatsappOrderStatus={setWhatsappOrderStatus}
+                  orderSubmitting={orderSubmitting}
                   onUpdateOrderDetail={updateOrderDetail}
                   onAddressInputChange={handleAddressInputChange}
                   onSendOrder={handleSendWhatsAppOrder}
-                  onConfirmSent={handleConfirmWhatsAppSent}
                   onUseCurrentLocation={handleUseCurrentLocation}
                   locatingAddress={locatingAddress}
                   addressSuggestions={addressSuggestions}
@@ -3893,6 +3903,61 @@ export default function App() {
             <button className="toast-close-btn" onClick={() => setToast(null)}>
               <X size={16} />
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* WhatsApp Store Message Popup (shown after Send Order saves to Admin & Google Sheets) */}
+      {whatsappOrderStatus?.showPopup && (
+        <div
+          className="wa-popup-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="wa-popup-title"
+          onClick={() => setWhatsappOrderStatus(prev => prev ? { ...prev, showPopup: false } : null)}
+        >
+          <div className="wa-popup-card" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="wa-popup-close"
+              aria-label="Close popup"
+              onClick={() => setWhatsappOrderStatus(prev => prev ? { ...prev, showPopup: false } : null)}
+            >
+              <X size={18} />
+            </button>
+            <div className="wa-checkmark-circle">
+              <svg className="wa-checkmark-svg" viewBox="0 0 52 52" aria-hidden="true">
+                <circle className="wa-checkmark-ring" cx="26" cy="26" r="24" fill="none" />
+                <path className="wa-checkmark-check" fill="none" d="M14 27l7.5 7.5L38 18" />
+              </svg>
+            </div>
+            <span className="whatsapp-badge">Order Saved • {whatsappOrderStatus.orderRef}</span>
+            <h2 id="wa-popup-title" className="wa-popup-title">Send a WhatsApp message to store</h2>
+            <p className="wa-popup-desc">
+              Your order is saved in our store system. Tap below to also send your order details directly on WhatsApp for faster confirmation.
+            </p>
+            <div className="wa-popup-actions">
+              <button
+                type="button"
+                className="btn-whatsapp-order"
+                onClick={() => {
+                  window.open(whatsappOrderStatus.whatsappUrl, '_blank', 'noopener,noreferrer');
+                  setWhatsappOrderStatus(prev => prev ? { ...prev, showPopup: false } : null);
+                }}
+              >
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+                  <path d="M12.031 2c-5.516 0-9.969 4.453-9.969 9.969 0 1.766.469 3.484 1.344 5l-1.406 5.156 5.281-1.375c1.469.797 3.109 1.219 4.75 1.219 5.516 0 9.969-4.453 9.969-9.969S17.547 2 12.031 2zm5.813 14.125c-.25.703-1.438 1.344-2 1.422-.516.078-1.172.109-1.891-.125-.438-.141-1-.328-1.719-.641-3.031-1.313-5-4.375-5.156-4.578-.156-.203-1.234-1.641-1.234-3.125 0-1.484.781-2.219 1.063-2.516.281-.297.609-.375.813-.375.203 0 .406.016.578.016.188 0 .438-.078.688.531.25.609.859 2.094.938 2.25.078.156.125.344.031.547-.094.203-.141.328-.281.5-.141.172-.297.375-.422.5-.141.141-.281.297-.125.578.156.281.703 1.156 1.516 1.875 1.047.938 1.922 1.234 2.203 1.375.281.141.438.125.609-.063.172-.188.703-.813.891-1.094.188-.281.375-.234.625-.141.25.094 1.609.766 1.891.906.281.141.469.203.531.328.063.125.063.703-.188 1.406z" />
+                </svg>
+                <span>Send on WhatsApp</span>
+              </button>
+              <button
+                type="button"
+                className="btn-wa-secondary"
+                onClick={() => setWhatsappOrderStatus(prev => prev ? { ...prev, showPopup: false } : null)}
+              >
+                Maybe Later
+              </button>
+            </div>
           </div>
         </div>
       )}
