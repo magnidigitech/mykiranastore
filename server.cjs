@@ -13,6 +13,7 @@ const {
   deleteOrderById,
   findPublicOrderByRef
 } = require('./services/ordersService.cjs');
+const { syncOrderToGoogleSheet } = require('./services/googleSheetsService.cjs');
 const { getStoredReviews, syncReviews, initReviewsService } = require('./googleReviewsService.cjs');
 const { getStoredInstagramFeed, syncInstagram, initInstagramService } = require('./instagramService.cjs');
 
@@ -305,6 +306,7 @@ app.post('/api/orders', (req, res) => {
   }
   const newOrder = createOrder(req.body);
   if (newOrder) {
+    syncOrderToGoogleSheet(newOrder).catch(() => {});
     res.status(201).json(newOrder);
   } else {
     res.status(500).json({ error: 'Failed to save order.' });
@@ -319,6 +321,7 @@ app.patch('/api/orders/:id/status', requireAdmin, (req, res) => {
   const updated = updateOrderField(req.params.id, { status });
   if (updated === null) return res.status(404).json({ error: 'Order not found.' });
   if (updated === false) return res.status(500).json({ error: 'Failed to update order status.' });
+  syncOrderToGoogleSheet(updated).catch(() => {});
   res.json(updated);
 });
 
@@ -329,6 +332,7 @@ app.patch('/api/orders/:id/delivery-date', requireAdmin, (req, res) => {
   });
   if (updated === null) return res.status(404).json({ error: 'Order not found.' });
   if (updated === false) return res.status(500).json({ error: 'Failed to update expected delivery date.' });
+  syncOrderToGoogleSheet(updated).catch(() => {});
   res.json(updated);
 });
 
